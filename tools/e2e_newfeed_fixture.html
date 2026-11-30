@@ -1,55 +1,59 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <!--
-RefinedGithubFeeds - 新版 /feed 页面结构回归夹具（自断言，无需 Node/CDP）
+RefinedGithubFeeds - 新版 /feed 自断言夹具
 
-复刻 https://github.com/feed 登录态实抓结构（2026-10 快照）：
+复刻 https://github.com/feed 登录态结构：
   feed-container[data-active-topic="for-you"]
-    ├─ 标题行 + details#feed-filter-menu > details-menu > feed-filter（面板）
-    ├─ div[data-target="feed-container.spinner"]（新版加载占位）
-    └─ div[data-target="feed-container.content"] > turbo-frame#conduit-feed-frame
-         ├─ feed-live-container
-         ├─ article.js-feed-item-component.js-feed-item-next-component（hydro card_type）
-         └─ form.ajax-pagination-form（无限加载表单）
+    ├─ 标题行 + details#feed-filter-menu > details-menu > feed-filter（原生面板 9 项）
+    └─ turbo-frame#conduit-feed-frame > article.js-feed-item-component × 13
 
-条目覆盖四类新版卡片：MERGED_PULL_REQUEST（user 发起者）、RELEASE（organization
-发起者，h3 内无 actor 链接，仅头像为 org hovercard）、STARRED_REPOSITORY、
-ADDED_TO_LIST，均带 hydro card_type 主锚点；另有 FOLLOW（feed-person 角标）、
-CREATED_REPOSITORY（feed-repo 角标）、PRIVATE_TO_PUBLIC_REPOSITORY（feed-public
-SVG 角标）、ADDED_TO_LIST（feed-star 角标 + 加列表文案）四个无主锚点的次级
-回退样例，覆盖全部实抓卡片信号。新版页面已无 data-feed-item-type 标记。
-
-脚本依次执行过滤、接管、角标、面板注入等断言，结果写入 <pre id="rgf-e2e-result">。
+覆盖：hydro 主锚点、组织头像回退、分组发布体继承、无 hydro 的图标/文案回退、
+翻译后的 Star List 链接、PULL_REQUEST / ISSUE / ANNOUNCEMENT、原生面板不被接管。
 
 运行（零依赖）：
   chrome --headless=new --disable-gpu --virtual-time-budget=15000 \
-    --dump-dom "file:///<仓库根>/tools/e2e_newfeed_fixture.html" | grep -A 200 rgf-e2e-result
+    --dump-dom "file:///<仓库根>/tools/e2e_newfeed_fixture.html" | grep -A 220 rgf-e2e-result
 输出 JSON 中 pass 为 true 即全部通过。
 -->
 <head>
 <meta charset="UTF-8" />
 <meta name="user-login" content="alice" />
-<title>RefinedGithubFeeds 新版 /feed 夹具</title>
+<title>RefinedGithubFeeds /feed 夹具</title>
 <script>
-// ---- chrome.* 最小桩：真实 Chrome 语义（变更记录广播），必须先于扩展脚本加载 ----
+// ---- chrome.* 最小桩：真实 Chrome 语义（变更广播），必须先于扩展脚本加载 ----
 (function () {
   const data = { 'rgf.enabled': true };
   window.__rgfStore = data;
   const listeners = [];
+  const clone = (value) => JSON.parse(JSON.stringify(value));
   window.chrome = {
     storage: {
       sync: {
         async get(keys) {
+          const list = Array.isArray(keys) ? keys : [keys];
           const out = {};
-          for (const k of keys) if (k in data) out[k] = JSON.parse(JSON.stringify(data[k]));
+          for (const key of list) if (key in data) out[key] = clone(data[key]);
           return out;
         },
         async set(obj) {
           const changes = {};
-          for (const k of Object.keys(obj)) changes[k] = { oldValue: data[k], newValue: obj[k] };
-          Object.assign(data, JSON.parse(JSON.stringify(obj)));
-          for (const l of [...listeners]) {
-            try { l(changes, 'sync'); } catch (e) { console.error('[stub listener error]', e); }
+          for (const key of Object.keys(obj)) {
+            changes[key] = { oldValue: data[key], newValue: clone(obj[key]) };
+          }
+          Object.assign(data, clone(obj));
+          for (const listener of [...listeners]) {
+            try { listener(changes, 'sync'); } catch (error) { console.error('[stub listener]', error); }
+          }
+        },
+        async remove(keys) {
+          const changes = {};
+          for (const key of (Array.isArray(keys) ? keys : [keys])) {
+            changes[key] = { oldValue: data[key], newValue: undefined };
+            delete data[key];
+          }
+          for (const listener of [...listeners]) {
+            try { listener(changes, 'sync'); } catch (error) { console.error('[stub listener]', error); }
           }
         },
       },
@@ -61,350 +65,206 @@ SVG 角标）、ADDED_TO_LIST（feed-star 角标 + 加列表文案）四个无�
 <link rel="stylesheet" href="../src/content.css" />
 <link rel="stylesheet" href="../src/panel.css" />
 <style>
-  body{font:14px system-ui;padding:16px;}
-  article.js-feed-item-component{border:1px solid #d1d9e0;border-radius:6px;padding:12px;margin-bottom:8px;position:relative;}
+  body { font: 14px system-ui, sans-serif; padding: 16px; }
+  article.js-feed-item-component { border: 1px solid #d1d9e0; border-radius: 6px; padding: 12px; margin-bottom: 8px; position: relative; }
+  .SelectMenu-item { display: block; padding: 4px 8px; }
 </style>
 </head>
 <body>
 <main class="flex-1">
-<div id="feed" class="dashboard">
   <h1 class="sr-only">Feed</h1>
-  <div class="news" data-hpc="">
-    <feed-container data-active-topic="for-you" data-org="" data-catalyst="">
-
-      <div class="d-flex flex-items-center flex-justify-between pb-2">
-        <h2 data-target="feed-container.feedTitle">Feed</h2>
-        <div class="d-flex flex-items-center">
-          <details-toggle data-catalyst="">
-            <details id="feed-filter-menu" data-menu-trigger="feed-filter-menu" data-target="feed-container.filterTrigger details-toggle.detailsTarget" data-view-component="true" class="js-feed-filter-menu feed-filter-menu hx_rsm tmp-ml-3 details-overlay details-reset position-relative mr-0 tmp-mr-0">
-              <summary style="padding-left: 0.75rem; padding-right: 0.75rem" role="button" data-target="details-toggle.summaryTarget" aria-expanded="false" data-view-component="true" class="hx_rsm-trigger btn" aria-haspopup="menu">
-                <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-filter mr-2 tmp-mr-2"><path d="M.75 3h14.5a.75.75 0 0 1 0 1.5H.75a.75.75 0 0 1 0-1.5Z"></path></svg>Filter
-                <span hidden="hidden" data-target="feed-container.filterCounter" title="0" data-view-component="true" class="Counter ml-2 tmp-ml-2">0</span>
-              </summary>
-              <details-menu data-view-component="true" class="SelectMenu-modal dropdown-menu-sw hx_rsm-modal feed-filter-menu-body position-absolute">
-                <feed-filter data-target="feed-container.filter" data-value="{&quot;Announcements&quot;:true,&quot;Stars&quot;:true,&quot;RepositoryActivity&quot;:true}" data-default="{&quot;Announcements&quot;:true,&quot;Stars&quot;:true,&quot;RepositoryActivity&quot;:true}" data-view-component="true" class="overflow-hidden d-flex flex-column" data-org="" data-catalyst="">
-                  <div class="SelectMenu-header js-navigation-enable d-flex flex-justify-between" tabindex="-1">
-                    <span class="SelectMenu-title">Filter</span>
-                    <button class="SelectMenu-closeButton" type="button" aria-label="Close menu" data-toggle-for="feed-filter-menu">✕</button>
-                  </div>
-                  <div class="pt-2 overflow-auto">
-                    <div class="tmp-px-3 mt-2">
-                      <h5 class="d-flex flex-items-center">Events</h5>
-                      <p class="small color-fg-muted mt-1">Activity you want to see on your feed</p>
-                    </div>
-                    <div class="SelectMenu-list SelectMenu-list--borderless" role="menu">
-                      <label data-action="click:feed-filter#handleToggle" class="d-flex pl-0 my-2 tmp-px-3 flex-column flex-items-start text-normal SelectMenu-item js-navigation-item" data-selected="true" data-name="Announcements">
-                        <div class="d-flex flex-items-center">
-                          <input type="checkbox" data-targets="feed-filter.inputs" name="Announcements" checked="">
-                          <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-megaphone feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2"><path d="M3.25 9a.75.75 0 0 1 .75.75c0 2.142.456 3.828.733 4.653Z"></path></svg>
-                          <h5 class="d-flex flex-items-center">Announcements</h5>
-                        </div>
-                        <div class="d-flex flex-column"><span class="small color-fg-muted mt-1" style="margin-left: 21px">Special discussion posts from repositories</span></div>
-                      </label>
-                      <label data-action="click:feed-filter#handleToggle" class="d-flex pl-0 my-2 tmp-px-3 flex-column flex-items-start text-normal SelectMenu-item js-navigation-item" data-selected="true" data-name="Stars">
-                        <div class="d-flex flex-items-center">
-                          <input type="checkbox" data-targets="feed-filter.inputs" name="Stars" checked="">
-                          <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-star feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815Z"></path></svg>
-                          <h5 class="d-flex flex-items-center">Stars</h5>
-                        </div>
-                        <div class="d-flex flex-column"><span class="small color-fg-muted mt-1" style="margin-left: 21px">Repositories being starred by people</span></div>
-                      </label>
-                      <label data-action="click:feed-filter#handleToggle" class="d-flex pl-0 my-2 tmp-px-3 flex-column flex-items-start text-normal SelectMenu-item js-navigation-item" data-selected="true" data-name="RepositoryActivity">
-                        <div class="d-flex flex-items-center">
-                          <input type="checkbox" data-targets="feed-filter.inputs" name="RepositoryActivity" checked="">
-                          <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-repo feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2"><path d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75Z"></path></svg>
-                          <h5 class="d-flex flex-items-center">RepositoryActivity</h5>
-                        </div>
-                        <div class="d-flex flex-column"><span class="small color-fg-muted mt-1" style="margin-left: 21px">Issues and pull requests from repositories</span></div>
-                      </label>
-                    </div>
-                  </div>
-                  <hr class="m-0 color-fg-muted">
-                  <div class="p-2 d-flex flex-justify-end">
-                    <button data-action="click:feed-filter#resetFilterToDefault" type="button" data-view-component="true" class="Button--invisible Button--medium Button Button--invisible-noVisuals mr-2 tmp-mr-2 py-2 tmp-py-2"><span class="Button-content"><span class="Button-label">Reset to default</span></span></button>
-                    <button data-action="click:feed-filter#handleApply" data-toggle-for="feed-filter-menu" data-target="feed-filter.applyButton" type="button" data-view-component="true" class="Button--primary Button--medium Button py-2 tmp-py-2"><span class="Button-content"><span class="Button-label">Save</span></span></button>
-                  </div>
-                </feed-filter>
-              </details-menu>
-            </details>
-          </details-toggle>
-        </div>
-      </div>
-
-      <div hidden="hidden" data-target="feed-container.spinner" data-view-component="true" class="tmp-py-6 d-flex flex-justify-center flex-items-center"><span class="sr-only">Loading</span></div>
-      <div data-target="feed-container.content">
-        <turbo-frame id="conduit-feed-frame" class="js-for-you-feed-items" data-repository-hovercards-enabled="">
-          <feed-live-container data-catalyst="">
-            <div data-target="feed-live-container.container" class="sr-only js-feed-live-region"></div>
-          </feed-live-container>
-
-          <article id="item-merged" data-hydro-view='{"event_type":"feeds.feed_visible","payload":{"feed_card":{"card_type":"MERGED_PULL_REQUEST","gatherer":"pullrequest_for_you_feed_mysql"}}}' data-view-component="true" class="js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full flex-items-baseline pt-2 tmp-pt-2 pb-2 tmp-pb-2">
-            <div data-view-component="true" class="feed-item-content d-flex flex-column pt-2 tmp-pt-2 pb-2 tmp-pb-2 border color-border-default rounded-2 color-shadow-small width-full height-fit">
-              <div class="rounded-2 py-1">
-                <div class="tmp-px-3">
-                  <header data-view-component="true" class="mt-1 tmp-mt-1 mb-2 tmp-mb-2 width-full d-flex flex-justify-between">
-                    <div class="mr-2">
-                      <div class="position-relative">
-                        <a data-hovercard-type="user" data-hovercard-url="/users/alice/hovercard" href="/alice" data-view-component="true" class="Link d-block"><img src="" alt="@alice profile" height="40" width="40" class="feed-item-user-avatar avatar circle box-shadow-none"></a>
-                        <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-feed-merged circle feed-item-heading-icon feed-next color-fg-done position-absolute"><path d="M8 16A8 8 0 1 1 8 0a8 8 0 0 1 0 16Z"></path></svg>
-                      </div>
-                    </div>
-                    <div data-view-component="true" class="flex-1 ml-1 tmp-ml-1 mb-1 tmp-mb-1">
-                      <h3 data-view-component="true" class="h5 text-normal color-fg-muted d-flex flex-items-center flex-row flex-nowrap width-fit">
-                        <span class="flex-1">
-                          <span class="flex-shrink-0">
-                            <a data-hovercard-type="user" href="/alice" data-view-component="true" class="Link--primary Link text-bold">alice</a>
-                            merged a pull request in
-                          </span>
-                          <span class="overflow-auto"><span data-view-component="true" class="Truncate"><span data-view-component="true" class="Truncate-text"><a data-hovercard-type="repository" href="/alice/web-toolkit" data-view-component="true" class="Link--primary Link text-bold">alice/web-toolkit</a></span></span></span>
-                        </span>
-                      </h3>
-                    </div>
-                  </header>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article id="item-release" data-hydro-view='{"event_type":"feeds.feed_visible","payload":{"feed_card":{"card_type":"RELEASE","gatherer":"release_mysql"}}}' data-view-component="true" class="js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full flex-items-baseline pt-2 tmp-pt-2 pb-2 tmp-pb-2">
-            <div data-view-component="true" class="feed-item-content d-flex flex-column pt-2 tmp-pt-2 pb-2 tmp-pb-2 border color-border-default rounded-2 color-shadow-small width-full height-fit">
-              <div class="rounded-2 py-1">
-                <div class="tmp-px-3">
-                  <header data-view-component="true" class="mt-1 tmp-mt-1 mb-2 tmp-mb-2 width-full d-flex flex-justify-between">
-                    <div class="mr-2">
-                      <div class="position-relative">
-                        <a data-hovercard-type="organization" data-hovercard-url="/orgs/acme-org/hovercard" href="/acme-org" data-view-component="true" class="Link d-block"><img src="" alt="@acme-org profile" height="40" width="40" class="feed-item-user-avatar avatar circle box-shadow-none"></a>
-                        <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-feed-tag circle feed-item-heading-icon feed-next color-fg-done position-absolute"><path d="M1 7.775V2.75C1 1.784 1.784 1 2.75 1h5.025Z"></path></svg>
-                      </div>
-                    </div>
-                    <div data-view-component="true" class="flex-1 ml-1 tmp-ml-1 mb-1 tmp-mb-1">
-                      <h3 data-view-component="true" class="h5 text-normal color-fg-muted d-flex flex-items-center flex-row flex-nowrap width-fit">
-                        <span class="flex-1">
-                          <span class="flex-shrink-0">acme-org released</span>
-                          <span class="overflow-auto"><span data-view-component="true" class="Truncate"><span data-view-component="true" class="Truncate-text"><a data-hovercard-type="repository" href="/acme-org/lib" data-view-component="true" class="Link--primary Link text-bold">acme-org/lib</a></span></span></span>
-                        </span>
-                      </h3>
-                    </div>
-                  </header>
-                  <!-- 对抗样例：真实组织卡正文混有无关 user hovercard（发布者/贡献者），
-                       发起者解析须认头像链接而非正文首个 user 链接 -->
-                  <div class="markdown-body">Released by <a data-hovercard-type="user" data-hovercard-url="/users/release-bot/hovercard" href="/release-bot">@release-bot</a> with love.</div>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <!-- 分组发布体（card_sub_position=1）：无头像、h3 为发布标题链接，
-               正文混有 user 提及——裁决应继承其主卡而非正文链接 -->
-          <article id="item-release-body" data-hydro-view='{"event_type":"feeds.feed_visible","payload":{"feed_card":{"card_type":"RELEASE","card_sub_position":1,"gatherer":"release_mysql"}}}' data-view-component="true" class="js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full flex-items-baseline pt-2 tmp-pt-2 pb-2 tmp-pb-2">
-            <div data-view-component="true" class="feed-item-content d-flex flex-column pt-2 tmp-pt-2 pb-0 tmp-pb-0 border-0 color-border-default rounded-1 width-full height-fit">
-              <div class="rounded-1">
-                <div class="tmp-px-3">
-                  <div>
-                    <h3 data-view-component="true" class="lh-condensed mt-2 tmp-mt-2 mb-2 tmp-mb-2"><a href="/acme-org/lib/releases/tag/v2.0.0" data-view-component="true" class="Link--primary Link text-bold">lib v2.0.0</a></h3>
-                  </div>
-                  <section aria-label="release body preview 4-1">
-                    <p>Notes by <a data-hovercard-type="user" href="/release-bot">@release-bot</a>, shipped with love.</p>
-                  </section>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article id="item-starred" data-hydro-view='{"event_type":"feeds.feed_visible","payload":{"feed_card":{"card_type":"STARRED_REPOSITORY","gatherer":"repostar_mysql"}}}' data-view-component="true" class="js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full flex-items-baseline pt-2 tmp-pt-2 pb-2 tmp-pb-2">
-            <div data-view-component="true" class="feed-item-content d-flex flex-column pt-2 tmp-pt-2 pb-2 tmp-pb-2 border color-border-default rounded-2 color-shadow-small width-full height-fit">
-              <div class="rounded-2 py-1">
-                <div class="tmp-px-3">
-                  <header data-view-component="true" class="mt-1 tmp-mt-1 mb-2 tmp-mb-2 width-full d-flex flex-justify-between">
-                    <div class="mr-2">
-                      <div class="position-relative">
-                        <a data-hovercard-type="user" href="/bob" data-view-component="true" class="Link d-block"><img src="" alt="@bob profile" height="40" width="40" class="feed-item-user-avatar avatar circle box-shadow-none"></a>
-                        <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-feed-star circle feed-item-heading-icon feed-next color-fg-done position-absolute"><path d="M8 .25a.75.75 0 0 1 .673.418Z"></path></svg>
-                      </div>
-                    </div>
-                    <div data-view-component="true" class="flex-1 ml-1 tmp-ml-1 mb-1 tmp-mb-1">
-                      <h3 data-view-component="true" class="h5 text-normal color-fg-muted d-flex flex-items-center flex-row flex-nowrap width-fit">
-                        <span class="flex-1">
-                          <span class="flex-shrink-0">
-                            <a data-hovercard-type="user" href="/bob" data-view-component="true" class="Link--primary Link text-bold">bob</a>
-                            starred
-                          </span>
-                          <span class="overflow-auto"><span data-view-component="true" class="Truncate"><span data-view-component="true" class="Truncate-text"><a data-hovercard-type="repository" href="/spammer/junk" data-view-component="true" class="Link--primary Link text-bold">spammer/junk</a></span></span></span>
-                        </span>
-                      </h3>
-                    </div>
-                  </header>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article id="item-listed" data-hydro-view='{"event_type":"feeds.feed_visible","payload":{"feed_card":{"card_type":"ADDED_TO_LIST","gatherer":"userlist_mysql"}}}' data-view-component="true" class="js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full flex-items-baseline pt-2 tmp-pt-2 pb-2 tmp-pb-2">
-            <div data-view-component="true" class="feed-item-content d-flex flex-column pt-2 tmp-pt-2 pb-2 tmp-pb-2 border color-border-default rounded-2 color-shadow-small width-full height-fit">
-              <div class="rounded-2 py-1">
-                <div class="tmp-px-3">
-                  <header data-view-component="true" class="mt-1 tmp-mt-1 mb-2 tmp-mb-2 width-full d-flex flex-justify-between">
-                    <div class="mr-2">
-                      <div class="position-relative">
-                        <a data-hovercard-type="user" href="/alice" data-view-component="true" class="Link d-block"><img src="" alt="@alice profile" height="40" width="40" class="feed-item-user-avatar avatar circle box-shadow-none"></a>
-                        <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-feed-star circle feed-item-heading-icon feed-next color-fg-done position-absolute"><path d="M8 .25a.75.75 0 0 1 .673.418Z"></path></svg>
-                      </div>
-                    </div>
-                    <div data-view-component="true" class="flex-1 ml-1 tmp-ml-1 mb-1 tmp-mb-1">
-                      <h3 data-view-component="true" class="h5 text-normal color-fg-muted d-flex flex-items-center flex-row flex-nowrap width-fit">
-                        <span class="flex-1">
-                          <span class="flex-shrink-0">
-                            <a data-hovercard-type="user" href="/alice" data-view-component="true" class="Link--primary Link text-bold">alice</a>
-                            added a repository to
-                            <a href="/stars/alice/lists/ai" data-view-component="true" class="Link--primary Link">their list</a>
-                          </span>
-                          <span class="overflow-auto"><span data-view-component="true" class="Truncate"><span data-view-component="true" class="Truncate-text"><a data-hovercard-type="repository" href="/other/toolbox" data-view-component="true" class="Link--primary Link text-bold">other/toolbox</a></span></span></span>
-                        </span>
-                      </h3>
-                    </div>
-                  </header>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <!-- 次级回退样例：无 data-hydro-view 主锚点，仅靠标题角标/文案归类（实抓信号） -->
-          <article id="item-follow-dg" data-view-component="true" class="js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full flex-items-baseline pt-2 tmp-pt-2 pb-2 tmp-pb-2">
-            <div data-view-component="true" class="feed-item-content d-flex flex-column pt-2 tmp-pt-2 pb-2 tmp-pb-2 border color-border-default rounded-2 color-shadow-small width-full height-fit">
-              <div class="rounded-2 py-1">
-                <div class="tmp-px-3">
-                  <header data-view-component="true" class="mt-1 tmp-mt-1 mb-2 tmp-mb-2 width-full d-flex flex-justify-between">
-                    <div class="mr-2">
-                      <div class="position-relative">
-                        <a data-hovercard-type="user" href="/carol" data-view-component="true" class="Link d-block"><img src="" alt="@carol profile" height="40" width="40" class="feed-item-user-avatar avatar circle box-shadow-none"></a>
-                        <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-feed-person circle feed-item-heading-icon feed-next color-fg-accent position-absolute"><path d="M7.9 8.548Z"></path></svg>
-                      </div>
-                    </div>
-                    <div data-view-component="true" class="flex-1 ml-1 tmp-ml-1 mb-1 tmp-mb-1">
-                      <h3 data-view-component="true" class="h5 text-normal color-fg-muted d-flex flex-items-center flex-row flex-nowrap width-fit">
-                        <span class="flex-1">
-                          <span class="flex-shrink-0">
-                            <a data-hovercard-type="user" href="/carol" data-view-component="true" class="Link--primary Link text-bold">carol</a>
-                            followed
-                            <a data-hovercard-type="user" href="/dave" data-view-component="true" class="Link--primary Link text-bold">dave</a>
-                          </span>
-                        </span>
-                      </h3>
-                    </div>
-                  </header>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article id="item-created-dg" data-view-component="true" class="js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full flex-items-baseline pt-2 tmp-pt-2 pb-2 tmp-pb-2">
-            <div data-view-component="true" class="feed-item-content d-flex flex-column pt-2 tmp-pt-2 pb-2 tmp-pb-2 border color-border-default rounded-2 color-shadow-small width-full height-fit">
-              <div class="rounded-2 py-1">
-                <div class="tmp-px-3">
-                  <header data-view-component="true" class="mt-1 tmp-mt-1 mb-2 tmp-mb-2 width-full d-flex flex-justify-between">
-                    <div class="mr-2">
-                      <div class="position-relative">
-                        <a data-hovercard-type="user" href="/carol" data-view-component="true" class="Link d-block"><img src="" alt="@carol profile" height="40" width="40" class="feed-item-user-avatar avatar circle box-shadow-none"></a>
-                        <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-feed-repo circle feed-item-heading-icon feed-next color-fg-muted position-absolute"><path d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75Z"></path></svg>
-                      </div>
-                    </div>
-                    <div data-view-component="true" class="flex-1 ml-1 tmp-ml-1 mb-1 tmp-mb-1">
-                      <h3 data-view-component="true" class="h5 text-normal color-fg-muted d-flex flex-items-center flex-row flex-nowrap width-fit">
-                        <span class="flex-1">
-                          <span class="flex-shrink-0">
-                            <a data-hovercard-type="user" href="/carol" data-view-component="true" class="Link--primary Link text-bold">carol</a>
-                            created a repository
-                          </span>
-                          <span class="overflow-auto"><span data-view-component="true" class="Truncate"><span data-view-component="true" class="Truncate-text"><a data-hovercard-type="repository" href="/carol/newrepo" data-view-component="true" class="Link--primary Link text-bold">carol/newrepo</a></span></span></span>
-                        </span>
-                      </h3>
-                    </div>
-                  </header>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article id="item-public-dg" data-view-component="true" class="js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full flex-items-baseline pt-2 tmp-pt-2 pb-2 tmp-pb-2">
-            <div data-view-component="true" class="feed-item-content d-flex flex-column pt-2 tmp-pt-2 pb-2 tmp-pb-2 border color-border-default rounded-2 color-shadow-small width-full height-fit">
-              <div class="rounded-2 py-1">
-                <div class="tmp-px-3">
-                  <header data-view-component="true" class="mt-1 tmp-mt-1 mb-2 tmp-mb-2 width-full d-flex flex-justify-between">
-                    <div class="mr-2">
-                      <div class="position-relative">
-                        <a data-hovercard-type="user" href="/carol" data-view-component="true" class="Link d-block"><img src="" alt="@carol profile" height="40" width="40" class="feed-item-user-avatar avatar circle box-shadow-none"></a>
-                        <img src="./feed-public-7093e0038c42.svg" alt="feed-public" data-view-component="true" class="circle feed-item-heading-icon feed-next position-absolute">
-                      </div>
-                    </div>
-                    <div data-view-component="true" class="flex-1 ml-1 tmp-ml-1 mb-1 tmp-mb-1">
-                      <h3 data-view-component="true" class="h5 text-normal color-fg-muted d-flex flex-items-center flex-row flex-nowrap width-fit">
-                        <span class="flex-1">
-                          <span class="flex-shrink-0">
-                            <a data-hovercard-type="user" href="/carol" data-view-component="true" class="Link--primary Link text-bold">carol</a>
-                            made this repository public
-                          </span>
-                          <span class="overflow-auto"><span data-view-component="true" class="Truncate"><span data-view-component="true" class="Truncate-text"><a data-hovercard-type="repository" href="/carol/secret" data-view-component="true" class="Link--primary Link text-bold">carol/secret</a></span></span></span>
-                        </span>
-                      </h3>
-                    </div>
-                  </header>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article id="item-added-dg" data-view-component="true" class="js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full flex-items-baseline pt-2 tmp-pt-2 pb-2 tmp-pb-2">
-            <div data-view-component="true" class="feed-item-content d-flex flex-column pt-2 tmp-pt-2 pb-2 tmp-pb-2 border color-border-default rounded-2 color-shadow-small width-full height-fit">
-              <div class="rounded-2 py-1">
-                <div class="tmp-px-3">
-                  <header data-view-component="true" class="mt-1 tmp-mt-1 mb-2 tmp-mb-2 width-full d-flex flex-justify-between">
-                    <div class="mr-2">
-                      <div class="position-relative">
-                        <a data-hovercard-type="user" href="/alice" data-view-component="true" class="Link d-block"><img src="" alt="@alice profile" height="40" width="40" class="feed-item-user-avatar avatar circle box-shadow-none"></a>
-                        <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-feed-star circle feed-item-heading-icon feed-next color-fg-attention position-absolute"><path d="M8 .25a.75.75 0 0 1 .673.418Z"></path></svg>
-                      </div>
-                    </div>
-                    <div data-view-component="true" class="flex-1 ml-1 tmp-ml-1 mb-1 tmp-mb-1">
-                      <h3 data-view-component="true" class="h5 text-normal color-fg-muted d-flex flex-items-center flex-row flex-nowrap width-fit">
-                        <span class="flex-1">
-                          <span class="flex-shrink-0">
-                            <a data-hovercard-type="user" href="/alice" data-view-component="true" class="Link--primary Link text-bold">alice</a>
-                            added a repository to
-                            <a href="/stars/alice/lists/ai" data-view-component="true" class="Link--primary Link">their list</a>
-                          </span>
-                          <span class="overflow-auto"><span data-view-component="true" class="Truncate"><span data-view-component="true" class="Truncate-text"><a data-hovercard-type="repository" href="/other/toolbox" data-view-component="true" class="Link--primary Link text-bold">other/toolbox</a></span></span></span>
-                        </span>
-                      </h3>
-                    </div>
-                  </header>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <form class="ajax-pagination-form js-ajax-pagination" data-turbo="false" action="/conduit/for_you_feed?page=2" accept-charset="UTF-8" method="get">
-            <button name="button" type="submit" class="ajax-pagination-btn color-bg-overlay" data-disable-with="Loading more…">More</button>
-          </form>
-        </turbo-frame>
-      </div>
-
-    </feed-container>
-  </div>
-</div>
+  <div id="feed" class="dashboard"></div>
 </main>
+
+<script>
+// ---- 夹具结构生成：在扩展脚本之前完成，模拟服务端渲染结果 ----
+(function () {
+  const feed = document.createElement('feed-container');
+  feed.setAttribute('data-active-topic', 'for-you');
+  feed.setAttribute('data-catalyst', '');
+  document.getElementById('feed').appendChild(feed);
+
+  const header = document.createElement('div');
+  header.className = 'd-flex flex-items-center flex-justify-between pb-2';
+  header.innerHTML = '<h2>Feed</h2>';
+
+  const details = document.createElement('details');
+  details.id = 'feed-filter-menu';
+  details.className = 'js-feed-filter-menu';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Filter';
+  details.appendChild(summary);
+
+  const detailsMenu = document.createElement('details-menu');
+  detailsMenu.className = 'SelectMenu-modal';
+  const filter = document.createElement('feed-filter');
+  filter.setAttribute('data-target', 'feed-container.filter');
+  filter.setAttribute('data-value', JSON.stringify({
+    Announcements: true, Releases: true, Sponsors: true, Stars: true,
+    Repositories: true, RepositoryActivity: true, Follows: true,
+    Recommendations: true, StarredRelationships: true,
+  }));
+
+  const nativeHeader = document.createElement('div');
+  nativeHeader.className = 'SelectMenu-header';
+  nativeHeader.innerHTML = '<span class="SelectMenu-title">Filter</span>';
+  filter.appendChild(nativeHeader);
+
+  const host = document.createElement('div');
+  host.className = 'pt-2 overflow-auto';
+  host.appendChild(Object.assign(document.createElement('div'), {
+    className: 'tmp-px-3 mt-2',
+    innerHTML: '<h5>Events</h5><p class="small color-fg-muted mt-1">Activity you want to see on your feed</p>',
+  }));
+
+  const nativeList = document.createElement('div');
+  nativeList.className = 'SelectMenu-list SelectMenu-list--borderless';
+  nativeList.setAttribute('role', 'menu');
+
+  const nativeGroups = [
+    ['Announcements', 'Special discussion posts from repositories', 'megaphone'],
+    ['Releases', 'Update posts from repositories', 'tag'],
+    ['Sponsors', 'Relevant projects or people that are being sponsored', 'heart'],
+    ['Stars', 'Repositories being starred by people', 'star'],
+    ['Repositories', 'Repositories that are created or forked by people', 'repo'],
+    ['RepositoryActivity', 'Issues and pull requests from repositories', 'repo'],
+    ['Follows', 'Who people are following', 'personAdd'],
+    ['Recommendations', 'Repositories and people you may like', 'markGithub'],
+    ['StarredRelationships', 'Include events from starred repositories', 'repo'],
+  ];
+
+  for (const [name, desc, icon] of nativeGroups) {
+    const row = document.createElement('label');
+    row.className = 'd-flex pl-0 my-2 tmp-px-3 flex-column flex-items-start text-normal SelectMenu-item js-navigation-item';
+    row.dataset.selected = 'true';
+    row.dataset.name = name;
+    row.innerHTML = `
+      <div class="d-flex flex-items-center">
+        <input type="checkbox" data-targets="feed-filter.inputs" name="${name}" checked />
+        <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-${icon} feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2"><path d="M0 0h16v16H0z"></path></svg>
+        <h5 class="d-flex flex-items-center">${name}</h5>
+      </div>
+      <div class="d-flex flex-column"><span class="small color-fg-muted mt-1" style="margin-left:21px">${desc}</span></div>`;
+    nativeList.appendChild(row);
+  }
+  host.appendChild(nativeList);
+  filter.appendChild(host);
+
+  const actions = document.createElement('div');
+  actions.className = 'p-2 d-flex flex-justify-end';
+  actions.innerHTML = `
+    <button data-action="click:feed-filter#resetFilterToDefault" type="button">Reset to default</button>
+    <button data-action="click:feed-filter#handleApply" data-toggle-for="feed-filter-menu" data-target="feed-filter.applyButton" type="button">Save</button>`;
+  filter.appendChild(actions);
+  detailsMenu.appendChild(filter);
+  details.appendChild(detailsMenu);
+  header.appendChild(details);
+  feed.appendChild(header);
+
+  const content = document.createElement('div');
+  content.setAttribute('data-target', 'feed-container.content');
+  const frame = document.createElement('turbo-frame');
+  frame.id = 'conduit-feed-frame';
+  frame.className = 'js-for-you-feed-items';
+  content.appendChild(frame);
+  feed.appendChild(content);
+
+  const iconNames = {
+    MERGED_PULL_REQUEST: 'merged',
+    PULL_REQUEST: 'repo',
+    ISSUE: 'repo',
+    RELEASE: 'tag',
+    STARRED_REPOSITORY: 'star',
+    ADDED_TO_LIST: 'star',
+    ANNOUNCEMENT: 'megaphone',
+  };
+
+  function makeCard(cfg) {
+    const article = document.createElement('article');
+    article.id = cfg.id;
+    article.className = 'js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full';
+    if (cfg.hydro) {
+      const card = { card_type: cfg.hydro };
+      if (typeof cfg.sub === 'number') card.card_sub_position = cfg.sub;
+      article.setAttribute('data-hydro-view', JSON.stringify({ payload: { feed_card: card } }));
+    }
+
+    const actor = cfg.actor || 'alice';
+    const actorType = cfg.actorType || 'user';
+    const repo = cfg.repo || 'alice/web-toolkit';
+    const icon = cfg.icon || iconNames[cfg.hydro];
+    const headingText = cfg.heading || `<a data-hovercard-type="${actorType}" href="/${actor}">${actor}</a> ${cfg.verb || ''}`;
+    const listLink = cfg.list ? ` <a href="/stars/${actor}/lists/ai">their list</a>` : '';
+
+    article.innerHTML = `
+      <div class="feed-item-content d-flex flex-column border">
+        <div class="tmp-px-3">
+          <header class="mt-1 mb-2 width-full d-flex flex-justify-between">
+            <div class="mr-2">
+              <div class="position-relative">
+                ${cfg.avatar === false ? '' : `<a data-hovercard-type="${actorType}" href="/${actor}" class="Link d-block"><img src="" alt="@${actor} profile" class="feed-item-user-avatar avatar circle"></a>`}
+                ${cfg.publicIcon ? '<img src="./feed-public.svg" alt="feed-public" class="circle feed-item-heading-icon feed-next position-absolute">' : ''}
+                ${icon ? `<svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-feed-${icon} circle feed-item-heading-icon feed-next position-absolute"><path d="M0 0h16v16H0z"></path></svg>` : ''}
+              </div>
+            </div>
+            <div class="flex-1 ml-1 mb-1">
+              <h3 class="h5 text-normal color-fg-muted d-flex flex-items-center">
+                <span class="flex-1">
+                  <span class="flex-shrink-0">${headingText}${cfg.text || ''}${listLink}</span>
+                  <span class="overflow-auto"><span class="Truncate"><span class="Truncate-text"><a data-hovercard-type="repository" href="/${repo}" class="Link--primary Link text-bold">${repo}</a></span></span></span>
+                </span>
+              </h3>
+            </div>
+          </header>
+          ${cfg.body ? `<div class="markdown-body">${cfg.body}</div>` : ''}
+        </div>
+      </div>`;
+    return article;
+  }
+
+  const cards = [
+    { id: 'item-merged', hydro: 'MERGED_PULL_REQUEST', actor: 'alice', repo: 'alice/web-toolkit', verb: 'merged a pull request in' },
+    { id: 'item-pr', hydro: 'PULL_REQUEST', actor: 'alice', repo: 'alice/web-toolkit', verb: 'opened a pull request in' },
+    { id: 'item-issue', hydro: 'ISSUE', actor: 'alice', repo: 'alice/web-toolkit', verb: 'opened an issue in' },
+    { id: 'item-release', hydro: 'RELEASE', actor: 'acme-org', actorType: 'organization', repo: 'acme-org/lib', heading: 'acme-org released', body: 'Released by <a data-hovercard-type="user" href="/release-bot">@release-bot</a> with love.' },
+    { id: 'item-release-body', hydro: 'RELEASE', sub: 1, actor: 'acme-org', actorType: 'organization', repo: 'acme-org/lib', avatar: false, heading: 'v1.2.0', body: 'Thanks <a data-hovercard-type="user" href="/release-bot">@release-bot</a>.' },
+    { id: 'item-starred', hydro: 'STARRED_REPOSITORY', actor: 'bob', repo: 'other/tool', verb: 'starred' },
+    { id: 'item-listed', hydro: 'ADDED_TO_LIST', actor: 'alice', repo: 'other/toolbox', verb: 'added a repository to', list: true },
+    { id: 'item-follow-dg', actor: 'carol', repo: 'carol/notes', verb: 'followed', icon: 'person' },
+    { id: 'item-created-dg', actor: 'carol', repo: 'carol/new-repo', verb: 'created a repository', icon: 'repo' },
+    { id: 'item-public-dg', actor: 'carol', repo: 'carol/secret', verb: 'made this repository public', publicIcon: true },
+    { id: 'item-added-dg', actor: 'alice', repo: 'other/toolbox', heading: '<a data-hovercard-type="user" href="/alice">alice</a> 添加了一个存储库', list: true, icon: 'star' },
+    { id: 'item-announcement', hydro: 'ANNOUNCEMENT', actor: 'dave', repo: 'dave/announcements', verb: 'posted an announcement in' },
+    { id: 'item-translated', actor: 'alice', repo: 'alice/web-toolkit', heading: '<a data-hovercard-type="user" href="/alice">alice</a> 主演 存储库' },
+  ];
+  for (const card of cards) frame.appendChild(makeCard(card));
+
+  const pagination = document.createElement('form');
+  pagination.className = 'ajax-pagination-form';
+  pagination.innerHTML = '<button type="submit">More</button>';
+  frame.appendChild(pagination);
+
+  window.__fixture = { feed, frame, details, filter, host, nativeGroups, makeCard };
+})();
+</script>
+
+<script src="../src/taxonomy.js"></script>
 <script src="../src/shared.js"></script>
+<script src="../src/settings.js"></script>
+<script src="../src/feed-surface.js"></script>
 <script src="../src/content.js"></script>
 <script src="../src/panel.js"></script>
+
 <script>
 // ---- 自断言：按场景顺序执行，结果汇总写入 #rgf-e2e-result ----
 (async () => {
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   async function until(fn, ms = 3000) {
     const start = Date.now();
     for (;;) {
-      let v;
-      try { v = fn(); } catch { v = null; }
-      if (v) return v;
+      let value;
+      try { value = fn(); } catch { value = null; }
+      if (value) return value;
       if (Date.now() - start > ms) return null;
       await sleep(50);
     }
@@ -414,148 +274,187 @@ SVG 角标）、ADDED_TO_LIST（feed-star 角标 + 加列表文案）四个无�
     name, ok: JSON.stringify(actual) === JSON.stringify(expected), actual, expected,
   });
 
+  const store = window.__rgfStore;
+  const fixture = window.__fixture;
+  const menu = fixture.details;
   const badgeText = () => document.querySelector('#rgf-badge')?.textContent ?? null;
   const display = (id) => document.getElementById(id)?.style.display ?? '';
   const visible = (id) => display(id) !== 'none';
+  const allItems = [
+    'item-merged', 'item-pr', 'item-issue', 'item-release', 'item-release-body',
+    'item-starred', 'item-listed', 'item-follow-dg', 'item-created-dg',
+    'item-public-dg', 'item-added-dg', 'item-announcement', 'item-translated',
+  ];
 
-  // 等待扩展初始化（角标出现）
   const ready = await until(() => document.querySelector('#rgf-badge')?.textContent);
   check('扩展初始化（角标出现）', !!ready, true);
 
-  // 场景 1：基线 —— 新版结构全部显示、快捷按钮挂载、注入区块挂在新版面板宿主内
-  await until(() => document.querySelectorAll('.rgf-quick-btn button').length >= 9);
-  const ALL_ITEMS = ['item-merged', 'item-release', 'item-release-body', 'item-starred', 'item-listed',
-    'item-follow-dg', 'item-created-dg', 'item-public-dg', 'item-added-dg'];
-  check('基线：九个条目全部显示', ALL_ITEMS.every(visible), true);
+  // ---- 场景 1：基线 ----
+  await until(() => document.querySelectorAll('.rgf-quick-btn button').length >= 11);
+  check('基线：13 个条目全部显示', allItems.every(visible), true);
   check('基线：角标文案', badgeText(), '暂无隐藏动态');
-  check('基线：条目挂载快捷按钮',
-    document.querySelectorAll('.rgf-quick-btn button').length >= 9, true);
-  const block = await until(() =>
-    document.querySelector('#feed-filter-menu details-menu feed-filter .pt-2.overflow-auto > .rgf-filter-block'));
-  check('面板：注入区块进入新版宿主（details > details-menu > feed-filter）', !!block, true);
+  check('基线：快捷按钮只挂 taxonomy 类型', document.querySelectorAll('.rgf-quick-btn button').length, 11);
+  check('基线：未知 ANNOUNCEMENT 不提供快捷按钮', !!document.querySelector('#item-announcement .rgf-quick-btn'), false);
 
-  // 场景 1.5：次级回退分类 —— 无 hydro 主锚点的条目按标题角标/文案归类，
-  // 经快捷按钮写入 rgf.cardTypes 的键名验证归类结果
-  const storedCardTypes = () => window.__rgfStore['rgf.cardTypes'] || {};
-  const hideByQuickBtn = async (id, key) => {
-    document.querySelector(`#${id} .rgf-quick-btn button`).click();
-    await until(() => storedCardTypes()[key] === false);
-    check(`回退：${id} 归类为 ${key}`, storedCardTypes()[key], false);
+  const block = await until(() => document.querySelector('#feed-filter-menu feed-filter .pt-2.overflow-auto > .rgf-filter-block'));
+  check('面板：注入区块进入新版宿主', !!block, true);
+  check('面板：12 个类型开关', block?.querySelectorAll('input[data-card-type]').length, 12);
+  check('面板：4 个角色单选', block?.querySelectorAll('input[data-role-mode]').length, 4);
+  check('面板：只看我仓库开关', block?.querySelectorAll('input[data-scope="onlyMyRepos"]').length, 1);
+  check('面板：不再注入原生分组开关', block?.querySelectorAll('input[data-native-group-switch]').length, 0);
+  check('面板：三个类型分组', [...block.querySelectorAll('.rgf-subfilters h5')].map((h) => h.textContent).filter((t) => ['社交动态', '仓库活动', '发现内容'].includes(t)), ['社交动态', '仓库活动', '发现内容']);
+  const rect = block.getBoundingClientRect();
+  const hostRect = fixture.host.getBoundingClientRect();
+  check('面板：区块在宿主内', rect.left >= hostRect.left - 1 && rect.right <= hostRect.right + 1, true);
+
+  // ---- 场景 2：原生分组完全 pass-through ----
+  const nativeInputs = [...document.querySelectorAll('#feed-filter-menu input[data-targets="feed-filter.inputs"]')];
+  check('原生：9 个维度', nativeInputs.length, 9);
+  check('原生：扩展未改写复选框', nativeInputs.every((input) => input.checked), true);
+  check('原生：未写入 rgf.nativeGroups', 'rgf.nativeGroups' in store, false);
+
+  let nativeClickPrevented = null;
+  const starsInput = nativeInputs.find((input) => input.name === 'Stars');
+  starsInput.addEventListener('click', (event) => { nativeClickPrevented = event.defaultPrevented; });
+  starsInput.click();
+  await sleep(100);
+  check('原生：Stars 点击未被拦截', nativeClickPrevented, false);
+  check('原生：Stars 状态由 GitHub 自己翻转', starsInput.checked, false);
+  starsInput.checked = true;
+
+  let savePrevented = null;
+  const saveBtn = menu.querySelector('button[data-target="feed-filter.applyButton"]');
+  saveBtn.addEventListener('click', (event) => {
+    savePrevented = event.defaultPrevented;
+    menu.removeAttribute('open');
+  });
+  menu.setAttribute('open', '');
+  saveBtn.click();
+  await sleep(100);
+  check('原生：Save 未被拦截', savePrevented, false);
+  check('原生：Save 正常关闭菜单', menu.hasAttribute('open'), false);
+
+  let resetPrevented = null;
+  const resetBtn = [...menu.querySelectorAll('button')].find((button) => /reset/i.test(button.textContent));
+  resetBtn.addEventListener('click', (event) => { resetPrevented = event.defaultPrevented; });
+  menu.setAttribute('open', '');
+  resetBtn.click();
+  await sleep(100);
+  check('原生：Reset 未被拦截', resetPrevented, false);
+
+  // ---- 场景 3：类型开关 ----
+  const toggleType = async (type, checked) => {
+    const input = document.querySelector(`.rgf-filter-block input[data-card-type="${type}"]`);
+    input.checked = checked;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(150);
   };
-  await hideByQuickBtn('item-follow-dg', 'FOLLOW');
-  await hideByQuickBtn('item-created-dg', 'CREATED_REPOSITORY');
-  await hideByQuickBtn('item-public-dg', 'PRIVATE_TO_PUBLIC_REPOSITORY');
-  await hideByQuickBtn('item-added-dg', 'ADDED_TO_LIST');
-  check('回退：star 角标 + 加列表文案未被误判为 STARRED_REPOSITORY',
-    storedCardTypes().STARRED_REPOSITORY, undefined);
+
+  await toggleType('STARRED_REPOSITORY', false);
+  await until(() => !visible('item-starred'));
+  check('类型：Star 条目隐藏', visible('item-starred'), false);
+  check('类型：同组其他条目不受影响', visible('item-merged'), true);
+  check('类型：原生 Stars 复选框仍为 true', starsInput.checked, true);
+
+  await toggleType('PULL_REQUEST', false);
+  await until(() => !visible('item-pr'));
+  check('类型：新 PR 条目隐藏', visible('item-pr'), false);
+  await toggleType('ISSUE', false);
+  await until(() => !visible('item-issue'));
+  check('类型：Issue 条目隐藏', visible('item-issue'), false);
+
+  await chrome.storage.sync.set({ 'rgf.cardTypes': {
+    STARRED_REPOSITORY: false, PULL_REQUEST: false, ISSUE: false,
+    ADDED_TO_LIST: false, FOLLOW: false, CREATED_REPOSITORY: false,
+    PRIVATE_TO_PUBLIC_REPOSITORY: false, MERGED_PULL_REQUEST: false,
+    RELEASE: false, REPOSITORY_RECOMMENDATION: false, TRENDING_REPOSITORY: false,
+  } });
+  await sleep(300);
+  check('类型：未知 ANNOUNCEMENT 不被误杀', visible('item-announcement'), true);
+  check('类型：翻译后无类型条目不误杀', visible('item-translated'), true);
+  check('类型：无 hydro 的加入 List 归类正确', visible('item-added-dg'), false);
+
   await chrome.storage.sync.set({ 'rgf.cardTypes': {} });
-  await until(() => ALL_ITEMS.every(visible));
-  check('回退：类型偏好重置后全部恢复显示', ALL_ITEMS.every(visible), true);
+  await until(() => allItems.every(visible));
+  check('类型：清空后全部恢复', allItems.every(visible), true);
 
-  // 场景 2：原生分组接管（storage 驱动 -> 前端隐藏 + 原生复选框/注入开关双向镜像）
-  await chrome.storage.sync.set({ 'rgf.nativeGroups': { RepositoryActivity: false } });
-  await until(() => visible('item-merged') === false);
-  check('分组：取消 RepositoryActivity 后 PR 条目隐藏', visible('item-merged'), false);
-  check('分组：其余条目不受影响',
-    [visible('item-release'), visible('item-starred'), visible('item-listed')], [true, true, true]);
-  check('分组：角标计数', badgeText(), '已隐藏 1 条动态，点击临时撤销');
-  await until(() => document.querySelector('#feed-filter-menu input[name="RepositoryActivity"]')?.checked === false);
-  check('分组：原生复选框镜像同步',
-    document.querySelector('#feed-filter-menu input[name="RepositoryActivity"]')?.checked, false);
-  await until(() =>
-    document.querySelector('.rgf-filter-block input[data-native-group-switch="RepositoryActivity"]')?.checked === false);
-  check('分组：注入区块开关镜像同步',
-    document.querySelector('.rgf-filter-block input[data-native-group-switch="RepositoryActivity"]')?.checked, false);
-
-  // 场景 3：角标临时撤销 -> 恢复
-  document.getElementById('rgf-badge').click();
-  await until(() => visible('item-merged'));
-  check('撤销：条目恢复显示', visible('item-merged'), true);
-  check('撤销：角标展示将隐藏数', badgeText(), '已临时撤销过滤 · 隐藏计数 1（点击恢复）');
-  document.getElementById('rgf-badge').click();
-  await until(() => visible('item-merged') === false);
-  check('撤销：再次点击恢复过滤', visible('item-merged'), false);
-
-  // 场景 4：角色范围 —— org 发起者判定（RELEASE 条目 h3 无 actor 链接，靠 org hovercard 头像）；
-  // 分组发布体（sub_position=1，正文混有 user 提及）必须继承主卡裁决而非误判正文链接
-  await chrome.storage.sync.set({ 'rgf.nativeGroups': {} });
-  await until(() => visible('item-merged'));
+  // ---- 场景 4：角色范围 ----
   await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'orgs' } });
   await until(() => visible('item-release') && !visible('item-merged'));
-  check('角色：只看组织时 org 条目显示', visible('item-release'), true);
-  check('角色：分组发布体随组织主卡显示', visible('item-release-body'), true);
-  check('角色：只看组织时用户条目隐藏',
-    [visible('item-merged'), visible('item-starred'), visible('item-listed')], [false, false, false]);
-  await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'all' } });
-  await until(() => visible('item-merged'));
+  check('角色：组织条目显示', visible('item-release'), true);
+  check('角色：分组发布体继承组织主卡', visible('item-release-body'), true);
+  check('角色：用户条目隐藏', [visible('item-merged'), visible('item-starred'), visible('item-listed')], [false, false, false]);
 
-  // 场景 5：只看我仓库
-  await chrome.storage.sync.set({ 'rgf.scope': { onlyMyRepos: true } });
+  await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'self' } });
+  await until(() => visible('item-merged') && !visible('item-release'));
+  check('角色：自己显示', [visible('item-merged'), visible('item-pr'), visible('item-issue')], [true, true, true]);
+  check('角色：组织与他人的条目隐藏', [visible('item-release'), visible('item-starred'), visible('item-follow-dg')], [false, false, false]);
+  check('角色：无发起者的条目仍可见', visible('item-translated'), true);
+
+  await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'users' } });
+  await until(() => visible('item-starred') && !visible('item-merged'));
+  check('角色：其他用户显示', visible('item-starred'), true);
+  check('角色：自己与组织隐藏', [visible('item-merged'), visible('item-release')], [false, false]);
+
+  // ---- 场景 5：只看我仓库 ----
+  await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'all', onlyMyRepos: true } });
   await until(() => visible('item-merged') && !visible('item-starred'));
-  check('仓库：自有仓库条目显示', visible('item-merged'), true);
-  check('仓库：外部仓库条目隐藏',
-    [visible('item-release'), visible('item-starred'), visible('item-listed')], [false, false, false]);
+  check('仓库：自有仓库显示', visible('item-merged'), true);
+  check('仓库：外部仓库隐藏', [visible('item-release'), visible('item-starred'), visible('item-listed')], [false, false, false]);
   await chrome.storage.sync.set({ 'rgf.scope': {} });
-  await until(() => visible('item-starred'));
+  await until(() => allItems.every(visible));
 
-  // 场景 6：快捷按钮「隐藏此类动态」-> cardTypes 持久化 + 面板开关镜像
+  // ---- 场景 6：快捷按钮 ----
   document.querySelector('#item-starred .rgf-quick-btn button').click();
-  await until(() => visible('item-starred') === false);
-  check('快捷：star 条目被隐藏', visible('item-starred'), false);
-  await until(() =>
-    (window.__rgfStore['rgf.cardTypes'] || {}).STARRED_REPOSITORY === false);
-  check('快捷：cardTypes 持久化',
-    (window.__rgfStore['rgf.cardTypes'] || {}).STARRED_REPOSITORY, false);
-  await until(() =>
-    document.querySelector('.rgf-filter-block input[data-card-type="STARRED_REPOSITORY"]')?.checked === false);
-  check('快捷：面板类型开关镜像', document.querySelector('.rgf-filter-block input[data-card-type="STARRED_REPOSITORY"]')?.checked, false);
+  await until(() => store['rgf.cardTypes']?.STARRED_REPOSITORY === false);
+  await until(() => !visible('item-starred'));
+  check('快捷：Star 持久化', store['rgf.cardTypes']?.STARRED_REPOSITORY, false);
+  check('快捷：条目即时隐藏', visible('item-starred'), false);
+  check('快捷：面板开关镜像', document.querySelector('.rgf-filter-block input[data-card-type="STARRED_REPOSITORY"]').checked, false);
+  check('快捷：不改写原生复选框', starsInput.checked, true);
 
-  // 场景 7：无限滚动插入新版结构条目，去抖后按同规则过滤
-  const art = document.createElement('article');
-  art.id = 'item-infinite';
-  art.className = 'js-feed-item-component js-feed-item-view js-feed-item-next-component';
-  art.setAttribute('data-hydro-view',
-    JSON.stringify({ payload: { feed_card: { card_type: 'STARRED_REPOSITORY' } } }));
-  art.innerHTML = '<h3><a data-hovercard-type="user" href="/bob">bob</a> starred ' +
-    '<a data-hovercard-type="repository" href="/spammer/junk">spammer/junk</a></h3>';
-  document.getElementById('conduit-feed-frame').appendChild(art);
-  await until(() => display('item-infinite') === 'none');
-  check('加载：新插入条目按已存类型偏好过滤', display('item-infinite'), 'none');
-  check('加载：角标计数累计', badgeText(), '已隐藏 2 条动态，点击临时撤销');
-
-  // 场景 8：重置类型偏好恢复显示
-  await chrome.storage.sync.set({ 'rgf.cardTypes': {} });
-  await until(() => visible('item-starred') && visible('item-infinite'));
-  check('重置：类型偏好清空后恢复显示',
-    [visible('item-starred'), visible('item-infinite')], [true, true]);
-
-  // 场景 9：Save / Reset 接管 —— 新版 details 菜单关闭且状态正确
-  const menu = document.getElementById('feed-filter-menu');
-  await chrome.storage.sync.set({ 'rgf.nativeGroups': { Stars: false } });
-  await until(() => visible('item-starred') === false);
-  check('接管：取消 Stars 分组后 star 条目隐藏', visible('item-starred'), false);
-  menu.setAttribute('open', '');
-  menu.querySelector('button[data-target="feed-filter.applyButton"]').click();
-  await until(() => !menu.hasAttribute('open'));
-  check('接管：Save 关闭新版 details 菜单', menu.hasAttribute('open'), false);
-  check('接管：Save 保留扩展状态', window.__rgfStore['rgf.nativeGroups'], { Stars: false });
-  menu.setAttribute('open', '');
-  // 与扩展同款定位：真实标记 data-action="click:feed-filter#resetFilterToDefault"，
-  // ~= 令牌选择器匹配不到，需按文案回退
-  [...menu.querySelectorAll('button')].find((b) => /reset/i.test(b.textContent)).click();
+  // ---- 场景 7：角标临时撤销 ----
+  document.getElementById('rgf-badge').click();
   await until(() => visible('item-starred'));
-  check('接管：Reset 清空分组状态', window.__rgfStore['rgf.nativeGroups'], {});
-  check('接管：Reset 后条目恢复显示', visible('item-starred'), true);
-  check('接管：Reset 后菜单关闭', menu.hasAttribute('open'), false);
+  check('撤销：条目恢复显示', visible('item-starred'), true);
+  check('撤销：角标展示将隐藏数', /隐藏计数/.test(badgeText()), true);
+  document.getElementById('rgf-badge').click();
+  await until(() => !visible('item-starred'));
+
+  // ---- 场景 8：无限滚动 ----
+  const extra = window.__fixture.makeCard({
+    id: 'item-infinite', hydro: 'STARRED_REPOSITORY', actor: 'bob', repo: 'other/junk', verb: 'starred',
+  });
+  fixture.frame.appendChild(extra);
+  await until(() => !visible('item-infinite'));
+  check('加载：新条目按已存类型偏好过滤', visible('item-infinite'), false);
+  await chrome.storage.sync.set({ 'rgf.cardTypes': {} });
+  await until(() => visible('item-infinite'));
+
+  // ---- 场景 9：面板状态同步且不重建 ----
+  const blockRef = document.querySelector('.rgf-filter-block');
+  await chrome.storage.sync.set({ 'rgf.cardTypes': { FOLLOW: false } });
+  await until(() => document.querySelector('.rgf-filter-block input[data-card-type="FOLLOW"]').checked === false);
+  check('面板：storage 变更同步开关', blockRef === document.querySelector('.rgf-filter-block'), true);
+  await chrome.storage.sync.set({ 'rgf.cardTypes': {} });
+
+  // ---- 场景 10：总开关 ----
+  await chrome.storage.sync.set({ 'rgf.enabled': false });
+  await until(() => allItems.every(visible));
+  check('停用：全部恢复显示', allItems.every(visible), true);
+  check('停用：角标提示', /已停用/.test(badgeText()), true);
+  document.getElementById('rgf-badge').click();
+  await until(() => /已隐藏|暂无隐藏/.test(badgeText()));
+  check('停用：点击角标重新启用', store['rgf.enabled'], true);
 
   const pre = document.createElement('pre');
   pre.id = 'rgf-e2e-result';
   pre.textContent = JSON.stringify({ pass: results.every((r) => r.ok), results }, null, 1);
   document.body.appendChild(pre);
-})().catch((e) => {
+})().catch((error) => {
   const pre = document.createElement('pre');
   pre.id = 'rgf-e2e-result';
-  pre.textContent = JSON.stringify({ pass: false, fatal: String(e && e.stack || e) }, null, 1);
+  pre.textContent = JSON.stringify({ pass: false, fatal: String(error && error.stack || error) }, null, 1);
   document.body.appendChild(pre);
 });
 </script>

@@ -1,49 +1,156 @@
-// RefinedGithubFeeds - 过滤引擎单元测试（原生分组 + 角色范围判定）
+// RefinedGithubFeeds - 零依赖单元测试
+// 覆盖：taxonomy 完整性、classifyCard 回退、decide 纯裁决、settings 合并与订阅。
 'use strict';
 const fs = require('fs');
 const vm = require('vm');
+const path = require('path');
 
-const ctx = { document: null }; // shared.js 不依赖 DOM（currentUser 单测时注入桩）
+const root = path.join(__dirname, '..', 'src');
+const source = ['taxonomy.js', 'shared.js', 'settings.js']
+  .map((file) => fs.readFileSync(path.join(root, file), 'utf8'))
+  .join('\n');
+
+const ctx = { console };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(__dirname + '/../src/shared.js', 'utf8'), ctx);
-const { extractItem } =
-  vm.runInContext('({ extractItem })', ctx);
+const api = vm.runInContext(
+  source + '\n;({ NATIVE_GROUP_DEFS, CARD_TYPES, CARD_SECTION_ORDER, classifyCard, decide, createSettings, memorySettingsAdapter, isLocalGroup, groupForType, cardTypesBySection });',
+  ctx,
+);
 
-let passed = 0, failed = 0;
+let passed = 0;
+let failed = 0;
 function check(name, actual, expected) {
   const ok = JSON.stringify(actual) === JSON.stringify(expected);
-  if (ok) { passed++; } else { failed++; console.log(`FAIL ${name}\n  实际: ${JSON.stringify(actual)}\n  期望: ${JSON.stringify(expected)}`); }
+  if (ok) {
+    passed += 1;
+  } else {
+    failed += 1;
+    console.log(`FAIL ${name}\n  实际: ${JSON.stringify(actual)}\n  期望: ${JSON.stringify(expected)}`);
+  }
 }
 
-// ---- 原生分组语义复刻（与 content.js isExcluded 一致）----
-function isExcluded(item, allowedCardTypes, uncheckedNames = []) {
-  if (allowedCardTypes !== null) {
-    if (!item.cardType || !allowedCardTypes.has(item.cardType)) return true;
-  }
-  for (const name of uncheckedNames) {
-    const MAP = { Stars: 'STARRED_REPOSITORY' };
-    const types = MAP[name];
-    if (types && types.split(',').includes(item.cardType)) return true;
-  }
-  return false;
-}
+// ---- taxonomy 完整性 ----
+const groups = api.NATIVE_GROUP_DEFS;
+const types = api.CARD_TYPES;
+check('原生分组数量为 9', groups.length, 9);
+check('8 个分组 + 1 个开关', [groups.filter((g) => g.kind === 'group').length, groups.filter((g) => g.kind === 'toggle').length], [8, 1]);
+check('开关只有 StarredRelationships', groups.filter((g) => g.kind === 'toggle').map((g) => g.name), ['StarredRelationships']);
+check('每个分组有 mode', groups.every((g) => g.mode === 'local' || g.mode === 'pass-through'), true);
+check('local 分组至少有一个类型', groups.filter((g) => g.mode === 'local').every((g) => g.types.length > 0), true);
+check('pass-through 分组没有本地类型', groups.filter((g) => g.mode === 'pass-through').every((g) => g.types.length === 0), true);
+check('类型总数为 12', types.length, 12);
+check('类型不重复', new Set(types.map((t) => t.type)).size, types.length);
+check('每个类型都有标签/描述/图标/分组', types.every((t) => t.label && t.desc && t.icon && t.section && t.nativeGroup), true);
+check('每个类型都归属 local 分组', types.every((t) => api.groupForType(t.type)?.mode === 'local'), true);
+check('每个类型都被其分组声明', types.every((t) => api.groupForType(t.type)?.types.includes(t.type)), true);
+check('分组声明的类型与类型表一一对应',
+  groups.flatMap((g) => g.types).sort(),
+  types.map((t) => t.type).sort());
+check('PULL_REQUEST 有细粒度开关', types.some((t) => t.type === 'PULL_REQUEST'), true);
+check('ISSUE 有细粒度开关', types.some((t) => t.type === 'ISSUE'), true);
+check('三个展示分组', api.CARD_SECTION_ORDER, ['社交动态', '仓库活动', '发现内容']);
+check('展示分组数量', api.cardTypesBySection().map((s) => [s.section, s.types.length]), [['社交动态', 4], ['仓库活动', 5], ['发现内容', 3]]);
+check('Announcements 是 pass-through', api.isLocalGroup('Announcements'), false);
+check('Stars 是 local', api.isLocalGroup('Stars'), true);
+check('ISSUE 归属 RepositoryActivity', api.groupForType('ISSUE').name, 'RepositoryActivity');
 
-const ALL = new Set(['STARRED_REPOSITORY','FORKED_REPOSITORY','MERGED_PULL_REQUEST','RELEASE','ADDED_TO_LIST','REPOSITORY_RECOMMENDATION','TRENDING_REPOSITORY','PRIVATE_TO_PUBLIC_REPOSITORY']);
+// ---- classifyCard 回退 ----
+const C = api.classifyCard;
+check('hydro 主锚点优先', C({ hydroCardType: 'ISSUE', text: 'starred', iconClasses: 'octicon-feed-star' }), 'ISSUE');
+check('推荐文案', C({ text: 'Recommended for you' }), 'REPOSITORY_RECOMMENDATION');
+check('趋势榜文案', C({ text: 'Trending repositories' }), 'TRENDING_REPOSITORY');
+check('Star List 链接优先于文案（翻译安全）', C({ text: '添加了一个存储库', hasListLink: true }), 'ADDED_TO_LIST');
+check('英文加入 List 文案', C({ text: 'alice added a repository to their list' }), 'ADDED_TO_LIST');
+check('feed-person 角标', C({ iconClasses: 'octicon octicon-feed-person' }), 'FOLLOW');
+check('feed-repo 角标', C({ iconClasses: 'octicon octicon-feed-repo' }), 'CREATED_REPOSITORY');
+check('feed-forked 角标', C({ iconClasses: 'octicon octicon-feed-forked' }), 'FORKED_REPOSITORY');
+check('feed-merged 角标', C({ iconClasses: 'octicon octicon-feed-merged' }), 'MERGED_PULL_REQUEST');
+check('feed-tag 角标', C({ iconClasses: 'octicon octicon-feed-tag' }), 'RELEASE');
+check('feed-star 角标', C({ iconClasses: 'octicon octicon-feed-star' }), 'STARRED_REPOSITORY');
+check('feed-public 图标', C({ hasPublicIcon: true }), 'PRIVATE_TO_PUBLIC_REPOSITORY');
+check('released 文案', C({ text: 'acme released v1.0' }), 'RELEASE');
+check('forked 文案', C({ text: 'bob forked a repository' }), 'FORKED_REPOSITORY');
+check('starred 文案', C({ text: 'bob starred a repository' }), 'STARRED_REPOSITORY');
+check('followed 文案', C({ text: 'bob followed alice' }), 'FOLLOW');
+check('created a repository 文案', C({ text: 'bob created a repository' }), 'CREATED_REPOSITORY');
+check('私有转公开文案', C({ text: 'bob made this repository public' }), 'PRIVATE_TO_PUBLIC_REPOSITORY');
+check('无信号返回 null', C({}), null);
+check('翻译后的无 hydro 卡片不误判', C({ text: 'alice 主演 存储库' }), null);
 
-// 未配置：全显示
-check('未配置不过滤', isExcluded({cardType:'RELEASE'}, null), false);
-check('未配置无类型也不过滤', isExcluded({cardType:null}, null), false);
+// ---- decide 纯裁决 ----
+const D = api.decide;
+const baseItem = (over) => ({
+  actor: 'bob',
+  actorRole: 'user',
+  repo: 'bob/tool',
+  cardType: 'STARRED_REPOSITORY',
+  cardSubPosition: null,
+  inMyRepos: false,
+  ...over,
+});
 
-// 全勾选：全部显示
-check('全部勾选全显示', isExcluded({cardType:'RELEASE'}, ALL), false);
+check('默认全部显示', D(baseItem(), {}), false);
+check('类型关闭后隐藏', D(baseItem(), { cardTypes: { STARRED_REPOSITORY: false } }), true);
+check('未知类型不被类型开关误杀', D(baseItem({ cardType: 'ANNOUNCEMENT' }), { cardTypes: { STARRED_REPOSITORY: false } }), false);
+check('self：自己显示', D(baseItem({ actorRole: 'self' }), { scope: { roleMode: 'self' } }), false);
+check('self：用户隐藏', D(baseItem(), { scope: { roleMode: 'self' } }), true);
+check('orgs：组织显示', D(baseItem({ actorRole: 'org' }), { scope: { roleMode: 'orgs' } }), false);
+check('orgs：用户隐藏', D(baseItem(), { scope: { roleMode: 'orgs' } }), true);
+check('users：其他用户显示', D(baseItem(), { scope: { roleMode: 'users' } }), false);
+check('users：自己隐藏', D(baseItem({ actorRole: 'self' }), { scope: { roleMode: 'users' } }), true);
+check('无发起者不受角色范围影响', D(baseItem({ actor: null, actorRole: null }), { scope: { roleMode: 'self' } }), false);
+check('只看我仓库：外部仓库隐藏', D(baseItem({ inMyRepos: false }), { scope: { onlyMyRepos: true } }), true);
+check('只看我仓库：自有仓库显示', D(baseItem({ inMyRepos: true }), { scope: { onlyMyRepos: true } }), false);
+check('只看我仓库：无仓库条目不隐藏', D(baseItem({ repo: null, inMyRepos: null }), { scope: { onlyMyRepos: true } }), false);
+check('只看我仓库：未知用户不隐藏', D(baseItem({ inMyRepos: null }), { scope: { onlyMyRepos: true } }), false);
+check('角色与类型叠加', D(baseItem({ actorRole: 'user' }), { cardTypes: { STARRED_REPOSITORY: false }, scope: { roleMode: 'orgs' } }), true);
 
-// 只勾 Star：其他隐藏
-const onlyStar = new Set(['STARRED_REPOSITORY']);
-check('原生分组未勾选时隐藏', isExcluded({cardType:'RELEASE'}, onlyStar), true);
-check('原生分组勾选时显示', isExcluded({cardType:'STARRED_REPOSITORY'}, onlyStar), false);
-check('无法归类条目在分组未勾选时隐藏', isExcluded({cardType:null}, onlyStar), true);
+// ---- settings ----
+(async () => {
+  const adapter = api.memorySettingsAdapter();
+  const settings = api.createSettings(adapter);
 
-// ---- glob 匹配仍可用于事件维度展示 ----
+  check('settings 默认值', await settings.read(), {
+    enabled: true,
+    scope: { roleMode: 'all', onlyMyRepos: false },
+    cardTypes: {},
+  });
 
-console.log(`\n${passed} 通过, ${failed} 失败`);
-process.exit(failed ? 1 : 0);
+  let seen = null;
+  settings.subscribe((next) => { seen = next; });
+
+  await settings.patch({ enabled: false });
+  check('settings 总开关', settings.get().enabled, false);
+  check('settings 订阅收到变更', seen.enabled, false);
+
+  await settings.patch({ scope: { roleMode: 'orgs' } });
+  check('settings scope 深合并', settings.get().scope, { roleMode: 'orgs', onlyMyRepos: false });
+
+  await settings.patch({ cardTypes: { FOLLOW: false } });
+  check('settings cardTypes 合并', settings.get().cardTypes, { FOLLOW: false });
+
+  await Promise.all([
+    settings.patch({ scope: { onlyMyRepos: true } }),
+    settings.patch({ cardTypes: { STARRED_REPOSITORY: false } }),
+  ]);
+  check('settings 并发写入不丢键', [
+    settings.get().scope.onlyMyRepos,
+    settings.get().cardTypes.STARRED_REPOSITORY,
+  ], [true, false]);
+
+  const legacy = api.createSettings(api.memorySettingsAdapter({
+    'rgf.enabled': false,
+    'rgf.nativeGroups': { Stars: false },
+  }));
+  const legacyState = await legacy.read();
+  check('settings 尊重 enabled', legacyState.enabled, false);
+  check('settings 忽略旧 nativeGroups 键', 'nativeGroups' in legacyState, false);
+
+  const invalid = api.createSettings(api.memorySettingsAdapter({
+    'rgf.scope': { roleMode: 'bogus', onlyMyRepos: true },
+  }));
+  check('settings 非法 roleMode 回退', (await invalid.read()).scope, { roleMode: 'all', onlyMyRepos: true });
+
+  console.log(`\n${passed} 通过, ${failed} 失败`);
+  process.exit(failed ? 1 : 0);
+})();
