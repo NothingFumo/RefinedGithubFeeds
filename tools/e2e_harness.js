@@ -83,10 +83,16 @@ const E2EHarness = (() => {
 
     const actor = cfg.actor || 'alice';
     const actorType = cfg.actorType || 'user';
-    const repo = cfg.repo || 'alice/web-toolkit';
+    const repo = cfg.noRepo ? null : (cfg.repo || 'alice/web-toolkit');
     const icon = cfg.icon || iconNames[cfg.hydro];
-    const headingText = cfg.heading || `<a data-hovercard-type="${actorType}" href="/${actor}">${actor}</a> ${cfg.verb || ''}`;
+    const targetLink = cfg.target
+      ? ` <a data-hovercard-type="user" href="/${cfg.target}">@${cfg.target}</a>`
+      : '';
+    const headingText = cfg.heading || `<a data-hovercard-type="${actorType}" href="/${actor}">${actor}</a> ${cfg.verb || ''}${targetLink}`;
     const listLink = cfg.list ? ` <a href="/stars/${actor}/lists/ai">their list</a>` : '';
+    const repoHtml = repo
+      ? `<span class="overflow-auto"><span class="Truncate"><span class="Truncate-text"><a data-hovercard-type="repository" href="/${repo}" class="Link--primary Link text-bold">${repo}</a></span></span></span>`
+      : '';
 
     article.innerHTML = `
       <div class="feed-item-content d-flex flex-column border">
@@ -103,7 +109,7 @@ const E2EHarness = (() => {
               <h3 class="h5 text-normal color-fg-muted d-flex flex-items-center">
                 <span class="flex-1">
                   <span class="flex-shrink-0">${headingText}${cfg.text || ''}${listLink}</span>
-                  <span class="overflow-auto"><span class="Truncate"><span class="Truncate-text"><a data-hovercard-type="repository" href="/${repo}" class="Link--primary Link text-bold">${repo}</a></span></span></span>
+                  ${repoHtml}
                 </span>
               </h3>
             </div>
@@ -214,8 +220,12 @@ const E2EHarness = (() => {
       { id: 'item-release-body', hydro: 'RELEASE', sub: 1, actor: 'acme-org', actorType: 'organization', repo: 'acme-org/lib', avatar: false, heading: 'v1.2.0', body: 'Thanks <a data-hovercard-type="user" href="/release-bot">@release-bot</a>.' },
       { id: 'item-starred', hydro: 'STARRED_REPOSITORY', actor: 'bob', repo: 'other/tool', verb: 'starred' },
       { id: 'item-listed', hydro: 'ADDED_TO_LIST', actor: 'alice', repo: 'other/toolbox', verb: 'added a repository to', list: true },
-      { id: 'item-follow-dg', actor: 'carol', repo: 'carol/notes', verb: 'followed', icon: 'person' },
+      { id: 'item-follow-dg', actor: 'carol', noRepo: true, verb: 'followed', icon: 'person', target: 'dave' },
+      { id: 'item-follow-me', actor: 'dave', noRepo: true, verb: 'followed', icon: 'person', target: 'alice' },
+      { id: 'item-follow-self', actor: 'alice', noRepo: true, verb: 'followed', icon: 'person', target: 'bob' },
+      { id: 'item-follow-unknown', actor: 'carol', noRepo: true, verb: 'followed', icon: 'person' },
       { id: 'item-created-dg', actor: 'carol', repo: 'carol/new-repo', verb: 'created a repository', icon: 'repo' },
+      { id: 'item-created-self', actor: 'alice', repo: 'alice/new-repo', verb: 'created a repository', icon: 'repo' },
       { id: 'item-public-dg', actor: 'carol', repo: 'carol/secret', verb: 'made this repository public', publicIcon: true },
       { id: 'item-added-dg', actor: 'alice', repo: 'other/toolbox', heading: '<a data-hovercard-type="user" href="/alice">alice</a> 添加了一个存储库', list: true, icon: 'star' },
       { id: 'item-announcement', hydro: 'ANNOUNCEMENT', actor: 'dave', repo: 'dave/announcements', verb: 'posted an announcement in' },
