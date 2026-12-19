@@ -5,30 +5,62 @@
 const SETTINGS_DEFAULTS = {
   enabled: true,
   scope: { roleMode: 'all', onlyMyRepos: false },
+  sections: {},
   cardTypes: {},
+  blockedActors: [],
+  blockedRepos: [],
 };
 
 const SETTINGS_STORAGE_KEYS = {
   enabled: 'rgf.enabled',
   scope: 'rgf.scope',
+  sections: 'rgf.sections',
   cardTypes: 'rgf.cardTypes',
+  blockedActors: 'rgf.blockedActors',
+  blockedRepos: 'rgf.blockedRepos',
 };
 
 const ROLE_MODES = ['all', 'self', 'orgs', 'users'];
 
+function normalizeStringList(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 function normalizeSettings(raw) {
   const source = raw || {};
   const scope = source[SETTINGS_STORAGE_KEYS.scope] || {};
+  const sectionsRaw = source[SETTINGS_STORAGE_KEYS.sections];
   const cardTypes = source[SETTINGS_STORAGE_KEYS.cardTypes];
+  const sections = {};
+  if (sectionsRaw && typeof sectionsRaw === 'object' && !Array.isArray(sectionsRaw)) {
+    for (const [key, value] of Object.entries(sectionsRaw)) {
+      if (typeof value === 'boolean') sections[key] = value;
+    }
+  }
   return {
     enabled: source[SETTINGS_STORAGE_KEYS.enabled] !== false,
     scope: {
       roleMode: ROLE_MODES.includes(scope.roleMode) ? scope.roleMode : SETTINGS_DEFAULTS.scope.roleMode,
       onlyMyRepos: !!scope.onlyMyRepos,
     },
+    sections,
     cardTypes: cardTypes && typeof cardTypes === 'object' && !Array.isArray(cardTypes)
       ? { ...cardTypes }
       : {},
+    blockedActors: normalizeStringList(source[SETTINGS_STORAGE_KEYS.blockedActors]),
+    blockedRepos: normalizeStringList(source[SETTINGS_STORAGE_KEYS.blockedRepos]),
   };
 }
 
@@ -36,7 +68,10 @@ function serializeSettings(state) {
   return {
     [SETTINGS_STORAGE_KEYS.enabled]: state.enabled,
     [SETTINGS_STORAGE_KEYS.scope]: state.scope,
+    [SETTINGS_STORAGE_KEYS.sections]: state.sections,
     [SETTINGS_STORAGE_KEYS.cardTypes]: state.cardTypes,
+    [SETTINGS_STORAGE_KEYS.blockedActors]: state.blockedActors,
+    [SETTINGS_STORAGE_KEYS.blockedRepos]: state.blockedRepos,
   };
 }
 
@@ -45,7 +80,14 @@ function mergeSettings(state, patch) {
   return {
     enabled: next.enabled === undefined ? state.enabled : !!next.enabled,
     scope: { ...state.scope, ...(next.scope || {}) },
+    sections: { ...state.sections, ...(next.sections || {}) },
     cardTypes: { ...state.cardTypes, ...(next.cardTypes || {}) },
+    blockedActors: Array.isArray(next.blockedActors)
+      ? normalizeStringList(next.blockedActors)
+      : state.blockedActors,
+    blockedRepos: Array.isArray(next.blockedRepos)
+      ? normalizeStringList(next.blockedRepos)
+      : state.blockedRepos,
   };
 }
 

@@ -24,6 +24,7 @@ function classifyCard(signals) {
 
   if (/\bRecommended for you\b/.test(text)) return 'REPOSITORY_RECOMMENDATION';
   if (/\bTrending repositories\b/.test(text)) return 'TRENDING_REPOSITORY';
+  if (/\bocticon-feed-megaphone\b/.test(iconClasses)) return 'ANNOUNCEMENT';
   // Star List 链接比文案更稳：翻译后的“添加了一个存储库”仍能识别。
   if (input.hasListLink) return 'ADDED_TO_LIST';
   if (/\badded a repository to\b/.test(text)) return 'ADDED_TO_LIST';
@@ -42,7 +43,15 @@ function classifyCard(signals) {
   if (/\bfollowed\b/.test(text)) return 'FOLLOW';
   if (/\bcreated a repository\b/.test(text)) return 'CREATED_REPOSITORY';
   if (/\bmade this repository public\b/.test(text)) return 'PRIVATE_TO_PUBLIC_REPOSITORY';
+  if (/\bposted an announcement\b/.test(text)) return 'ANNOUNCEMENT';
   return null;
+}
+
+// 大小写不敏感地判断 value 是否在屏蔽列表中（登录名、仓库名均不区分大小写）。
+function listHas(value, list) {
+  if (!value || !Array.isArray(list) || list.length === 0) return false;
+  const needle = String(value).toLowerCase();
+  return list.some((entry) => String(entry).toLowerCase() === needle);
 }
 
 // 从一条原生 article 读取全部过滤信号；返回纯值对象，不泄漏 DOM 句柄。
@@ -125,6 +134,15 @@ function decide(item, state) {
   const settings = state || {};
   const cardTypes = settings.cardTypes || {};
   if (item.cardType && cardTypes[item.cardType] === false) return true;
+
+  if (item.cardType) {
+    const section = typeof sectionForType === 'function' ? sectionForType(item.cardType) : null;
+    const sections = settings.sections || {};
+    if (section && sections[section] === false) return true;
+  }
+
+  if (listHas(item.actor, settings.blockedActors)) return true;
+  if (listHas(item.repo, settings.blockedRepos)) return true;
 
   const scope = settings.scope || {};
   const roleMode = scope.roleMode || 'all';

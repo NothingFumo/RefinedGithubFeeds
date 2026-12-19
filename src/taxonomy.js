@@ -11,8 +11,8 @@ const NATIVE_GROUP_DEFS = [
     name: 'Announcements',
     label: 'Announcements',
     kind: 'group',
-    mode: 'pass-through',
-    types: [],
+    mode: 'local',
+    types: ['ANNOUNCEMENT'],
     icon: 'megaphone',
     desc: '来自仓库的特殊讨论帖',
   },
@@ -93,8 +93,15 @@ const NATIVE_GROUP_DEFS = [
 // 注入区块的展示顺序与分组。
 const CARD_SECTION_ORDER = ['社交动态', '仓库活动', '发现内容'];
 
+// 展示分组开关的默认与文案：与 CARD_TYPES.section 一一对应。
+const CARD_SECTION_DEFS = {
+  '社交动态': { icon: 'people', desc: 'Star、Fork、关注与创建仓库' },
+  '仓库活动': { icon: 'repo', desc: 'PR、Issue、Release、公告与仓库状态' },
+  '发现内容': { icon: 'markGithub', desc: '推荐、趋势榜与 Star List' },
+};
+
 // 细粒度类型：只声明能被扩展稳定识别并本地隐藏的 card_type。
-// 原生分组里没有对应类型的维度（Announcements / Sponsors / StarredRelationships）
+// 原生分组里没有对应类型的维度（Sponsors / StarredRelationships）
 // 走 pass-through，不在这里伪造开关。
 const CARD_TYPES = [
   {
@@ -170,6 +177,14 @@ const CARD_TYPES = [
     icon: 'repo',
   },
   {
+    type: 'ANNOUNCEMENT',
+    label: '公告（Announcements）',
+    desc: '仓库发布公告或讨论帖',
+    section: '仓库活动',
+    nativeGroup: 'Announcements',
+    icon: 'megaphone',
+  },
+  {
     type: 'ADDED_TO_LIST',
     label: '加入 Star List',
     desc: '加入 Star List',
@@ -238,4 +253,13 @@ function cardTypesBySection() {
     section,
     types: CARD_TYPES.filter((card) => card.section === section),
   }));
+}
+
+function sectionDef(section) {
+  return CARD_SECTION_DEFS[section] || null;
+}
+
+function sectionForType(type) {
+  const card = typeDef(type);
+  return card ? card.section : null;
 }
