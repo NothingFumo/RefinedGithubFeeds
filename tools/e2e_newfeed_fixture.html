@@ -1,68 +1,10 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<!--
-RefinedGithubFeeds - 新版 /feed 自断言夹具
-
-复刻 https://github.com/feed 登录态结构：
-  feed-container[data-active-topic="for-you"]
-    ├─ 标题行 + details#feed-filter-menu > details-menu > feed-filter（原生面板 9 项）
-    └─ turbo-frame#conduit-feed-frame > article.js-feed-item-component × 19（含嵌套子卡）
-
-覆盖：hydro 主锚点与 resource_relationship 推荐细分、组织头像回退、分组发布体继承、
-嵌套分组卡顶层裁决、无 hydro 的图标/文案回退、翻译后的 Star List 链接、
-PULL_REQUEST / ISSUE / ANNOUNCEMENT、未识别类型诊断、原生面板不被接管。
-
-运行（零依赖）：
-  chrome --headless=new --disable-gpu --virtual-time-budget=15000 \
-    --dump-dom "file:///<仓库根>/tools/e2e_newfeed_fixture.html" | grep -A 220 rgf-e2e-result
-输出 JSON 中 pass 为 true 即全部通过。
--->
 <head>
 <meta charset="UTF-8" />
 <meta name="user-login" content="alice" />
 <title>RefinedGithubFeeds /feed 夹具</title>
-<script>
-// ---- chrome.* 最小桩：真实 Chrome 语义（变更广播），必须先于扩展脚本加载 ----
-(function () {
-  const data = { 'rgf.enabled': true };
-  window.__rgfStore = data;
-  const listeners = [];
-  const clone = (value) => JSON.parse(JSON.stringify(value));
-  window.chrome = {
-    storage: {
-      sync: {
-        async get(keys) {
-          const list = Array.isArray(keys) ? keys : [keys];
-          const out = {};
-          for (const key of list) if (key in data) out[key] = clone(data[key]);
-          return out;
-        },
-        async set(obj) {
-          const changes = {};
-          for (const key of Object.keys(obj)) {
-            changes[key] = { oldValue: data[key], newValue: clone(obj[key]) };
-          }
-          Object.assign(data, clone(obj));
-          for (const listener of [...listeners]) {
-            try { listener(changes, 'sync'); } catch (error) { console.error('[stub listener]', error); }
-          }
-        },
-        async remove(keys) {
-          const changes = {};
-          for (const key of (Array.isArray(keys) ? keys : [keys])) {
-            changes[key] = { oldValue: data[key], newValue: undefined };
-            delete data[key];
-          }
-          for (const listener of [...listeners]) {
-            try { listener(changes, 'sync'); } catch (error) { console.error('[stub listener]', error); }
-          }
-        },
-      },
-      onChanged: { addListener(fn) { listeners.push(fn); } },
-    },
-  };
-})();
-</script>
+<script src="e2e_harness.js"></script>
 <link rel="stylesheet" href="../src/content.css" />
 <link rel="stylesheet" href="../src/panel.css" />
 <style>
@@ -78,227 +20,31 @@ PULL_REQUEST / ISSUE / ANNOUNCEMENT、未识别类型诊断、原生面板不被
 </main>
 
 <script>
-// ---- 夹具结构生成：在扩展脚本之前完成，模拟服务端渲染结果 ----
-(function () {
-  const consoleLogs = [];
-  const origInfo = console.info;
-  console.info = (...args) => {
-    consoleLogs.push(args.map((arg) => String(arg)).join(' '));
-    return origInfo.apply(console, args);
-  };
-
-  const feed = document.createElement('feed-container');
-  feed.setAttribute('data-active-topic', 'for-you');
-  feed.setAttribute('data-catalyst', '');
-  document.getElementById('feed').appendChild(feed);
-
-  const header = document.createElement('div');
-  header.className = 'd-flex flex-items-center flex-justify-between pb-2';
-  header.innerHTML = '<h2>Feed</h2>';
-
-  const details = document.createElement('details');
-  details.id = 'feed-filter-menu';
-  details.className = 'js-feed-filter-menu';
-  const summary = document.createElement('summary');
-  summary.textContent = 'Filter';
-  details.appendChild(summary);
-
-  const detailsMenu = document.createElement('details-menu');
-  detailsMenu.className = 'SelectMenu-modal';
-  const filter = document.createElement('feed-filter');
-  filter.setAttribute('data-target', 'feed-container.filter');
-  filter.setAttribute('data-value', JSON.stringify({
-    Announcements: true, Releases: true, Sponsors: true, Stars: true,
-    Repositories: true, RepositoryActivity: true, Follows: true,
-    Recommendations: true, StarredRelationships: true,
-  }));
-
-  const nativeHeader = document.createElement('div');
-  nativeHeader.className = 'SelectMenu-header';
-  nativeHeader.innerHTML = '<span class="SelectMenu-title">Filter</span>';
-  filter.appendChild(nativeHeader);
-
-  const host = document.createElement('div');
-  host.className = 'pt-2 overflow-auto';
-  host.appendChild(Object.assign(document.createElement('div'), {
-    className: 'tmp-px-3 mt-2',
-    innerHTML: '<h5>Events</h5><p class="small color-fg-muted mt-1">Activity you want to see on your feed</p>',
-  }));
-
-  const nativeList = document.createElement('div');
-  nativeList.className = 'SelectMenu-list SelectMenu-list--borderless';
-  nativeList.setAttribute('role', 'menu');
-
-  const nativeGroups = [
-    ['Announcements', 'Special discussion posts from repositories', 'megaphone'],
-    ['Releases', 'Update posts from repositories', 'tag'],
-    ['Sponsors', 'Relevant projects or people that are being sponsored', 'heart'],
-    ['Stars', 'Repositories being starred by people', 'star'],
-    ['Repositories', 'Repositories that are created or forked by people', 'repo'],
-    ['RepositoryActivity', 'Issues and pull requests from repositories', 'repo'],
-    ['Follows', 'Who people are following', 'personAdd'],
-    ['Recommendations', 'Repositories and people you may like', 'markGithub'],
-    ['StarredRelationships', 'Include events from starred repositories', 'repo'],
-  ];
-
-  for (const [name, desc, icon] of nativeGroups) {
-    const row = document.createElement('label');
-    row.className = 'd-flex pl-0 my-2 tmp-px-3 flex-column flex-items-start text-normal SelectMenu-item js-navigation-item';
-    row.dataset.selected = 'true';
-    row.dataset.name = name;
-    row.innerHTML = `
-      <div class="d-flex flex-items-center">
-        <input type="checkbox" data-targets="feed-filter.inputs" name="${name}" checked />
-        <svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-${icon} feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2"><path d="M0 0h16v16H0z"></path></svg>
-        <h5 class="d-flex flex-items-center">${name}</h5>
-      </div>
-      <div class="d-flex flex-column"><span class="small color-fg-muted mt-1" style="margin-left:21px">${desc}</span></div>`;
-    nativeList.appendChild(row);
-  }
-  host.appendChild(nativeList);
-  filter.appendChild(host);
-
-  const actions = document.createElement('div');
-  actions.className = 'p-2 d-flex flex-justify-end';
-  actions.innerHTML = `
-    <button data-action="click:feed-filter#resetFilterToDefault" type="button">Reset to default</button>
-    <button data-action="click:feed-filter#handleApply" data-toggle-for="feed-filter-menu" data-target="feed-filter.applyButton" type="button">Save</button>`;
-  filter.appendChild(actions);
-  detailsMenu.appendChild(filter);
-  details.appendChild(detailsMenu);
-  header.appendChild(details);
-  feed.appendChild(header);
-
-  const content = document.createElement('div');
-  content.setAttribute('data-target', 'feed-container.content');
-  const frame = document.createElement('turbo-frame');
-  frame.id = 'conduit-feed-frame';
-  frame.className = 'js-for-you-feed-items';
-  content.appendChild(frame);
-  feed.appendChild(content);
-
-  const iconNames = {
-    MERGED_PULL_REQUEST: 'merged',
-    PULL_REQUEST: 'repo',
-    ISSUE: 'repo',
-    RELEASE: 'tag',
-    STARRED_REPOSITORY: 'star',
-    ADDED_TO_LIST: 'star',
-    ANNOUNCEMENT: 'megaphone',
-  };
-
-  function makeCard(cfg) {
-    const article = document.createElement('article');
-    article.id = cfg.id;
-    article.className = 'js-feed-item-component js-feed-item-view js-feed-item-next-component d-flex flex-column width-full';
-    if (cfg.hydro) {
-      const card = { card_type: cfg.hydro };
-      if (cfg.relationship) card.resource_relationship = cfg.relationship;
-      if (typeof cfg.sub === 'number') card.card_sub_position = cfg.sub;
-      article.setAttribute('data-hydro-view', JSON.stringify({ payload: { feed_card: card } }));
-    }
-
-    const actor = cfg.actor || 'alice';
-    const actorType = cfg.actorType || 'user';
-    const repo = cfg.repo || 'alice/web-toolkit';
-    const icon = cfg.icon || iconNames[cfg.hydro];
-    const headingText = cfg.heading || `<a data-hovercard-type="${actorType}" href="/${actor}">${actor}</a> ${cfg.verb || ''}`;
-    const listLink = cfg.list ? ` <a href="/stars/${actor}/lists/ai">their list</a>` : '';
-
-    article.innerHTML = `
-      <div class="feed-item-content d-flex flex-column border">
-        <div class="tmp-px-3">
-          <header class="mt-1 mb-2 width-full d-flex flex-justify-between">
-            <div class="mr-2">
-              <div class="position-relative">
-                ${cfg.avatar === false ? '' : `<a data-hovercard-type="${actorType}" href="/${actor}" class="Link d-block"><img src="" alt="@${actor} profile" class="feed-item-user-avatar avatar circle"></a>`}
-                ${cfg.publicIcon ? '<img src="./feed-public.svg" alt="feed-public" class="circle feed-item-heading-icon feed-next position-absolute">' : ''}
-                ${icon ? `<svg aria-hidden="true" height="16" viewBox="0 0 16 16" width="16" class="octicon octicon-feed-${icon} circle feed-item-heading-icon feed-next position-absolute"><path d="M0 0h16v16H0z"></path></svg>` : ''}
-              </div>
-            </div>
-            <div class="flex-1 ml-1 mb-1">
-              <h3 class="h5 text-normal color-fg-muted d-flex flex-items-center">
-                <span class="flex-1">
-                  <span class="flex-shrink-0">${headingText}${cfg.text || ''}${listLink}</span>
-                  <span class="overflow-auto"><span class="Truncate"><span class="Truncate-text"><a data-hovercard-type="repository" href="/${repo}" class="Link--primary Link text-bold">${repo}</a></span></span></span>
-                </span>
-              </h3>
-            </div>
-          </header>
-          ${cfg.body ? `<div class="markdown-body">${cfg.body}</div>` : ''}
-        </div>
-      </div>`;
-    return article;
-  }
-
-  const cards = [
-    { id: 'item-merged', hydro: 'MERGED_PULL_REQUEST', actor: 'alice', repo: 'alice/web-toolkit', verb: 'merged a pull request in' },
-    { id: 'item-pr', hydro: 'PULL_REQUEST', actor: 'alice', repo: 'alice/web-toolkit', verb: 'opened a pull request in' },
-    { id: 'item-issue', hydro: 'ISSUE', actor: 'alice', repo: 'alice/web-toolkit', verb: 'opened an issue in' },
-    { id: 'item-release', hydro: 'RELEASE', actor: 'acme-org', actorType: 'organization', repo: 'acme-org/lib', heading: 'acme-org released', body: 'Released by <a data-hovercard-type="user" href="/release-bot">@release-bot</a> with love.' },
-    { id: 'item-release-body', hydro: 'RELEASE', sub: 1, actor: 'acme-org', actorType: 'organization', repo: 'acme-org/lib', avatar: false, heading: 'v1.2.0', body: 'Thanks <a data-hovercard-type="user" href="/release-bot">@release-bot</a>.' },
-    { id: 'item-starred', hydro: 'STARRED_REPOSITORY', actor: 'bob', repo: 'other/tool', verb: 'starred' },
-    { id: 'item-listed', hydro: 'ADDED_TO_LIST', actor: 'alice', repo: 'other/toolbox', verb: 'added a repository to', list: true },
-    { id: 'item-follow-dg', actor: 'carol', repo: 'carol/notes', verb: 'followed', icon: 'person' },
-    { id: 'item-created-dg', actor: 'carol', repo: 'carol/new-repo', verb: 'created a repository', icon: 'repo' },
-    { id: 'item-public-dg', actor: 'carol', repo: 'carol/secret', verb: 'made this repository public', publicIcon: true },
-    { id: 'item-added-dg', actor: 'alice', repo: 'other/toolbox', heading: '<a data-hovercard-type="user" href="/alice">alice</a> 添加了一个存储库', list: true, icon: 'star' },
-    { id: 'item-announcement', hydro: 'ANNOUNCEMENT', actor: 'dave', repo: 'dave/announcements', verb: 'posted an announcement in' },
-    { id: 'item-translated', actor: 'alice', repo: 'alice/web-toolkit', heading: '<a data-hovercard-type="user" href="/alice">alice</a> 主演 存储库' },
-    { id: 'item-rec-foryou', hydro: 'REPOSITORY_RECOMMENDATION', relationship: 'STARRED', repo: 'suggest/alpha', heading: 'Recommended for you', avatar: false },
-    { id: 'item-rec-followed', hydro: 'REPOSITORY_RECOMMENDATION', relationship: 'FOLLOWED', repo: 'popular/beta', heading: 'Popular among people you follow', avatar: false },
-    { id: 'item-rec-fallback', repo: 'popular/gamma', heading: 'Popular projects among people you follow', avatar: false },
-    { id: 'item-unknown', hydro: 'SPONSORED_REPOSITORY', actor: 'erin', repo: 'sponsor/project', verb: 'sponsored' },
-    { id: 'item-grouped', hydro: 'STARRED_REPOSITORY', actor: 'bob', repo: 'other/group-one', verb: 'starred' },
-  ];
-  for (const card of cards) {
-    const article = makeCard(card);
-    if (card.id === 'item-grouped') {
-      const child = makeCard({
-        id: 'item-grouped-child', hydro: 'STARRED_REPOSITORY', actor: 'bob',
-        repo: 'other/group-two', verb: 'starred',
-      });
-      article.querySelector('.feed-item-content').appendChild(child);
-    }
-    frame.appendChild(article);
-  }
-
-  window.__fixture = { frame, details, host, makeCard, consoleLogs };
-})();
+E2EHarness.setup({ initialSettings: { 'rgf.enabled': true } });
 </script>
 
 <script src="../src/taxonomy.js"></script>
+<script src="../src/filter-model.js"></script>
 <script src="../src/shared.js"></script>
 <script src="../src/settings.js"></script>
 <script src="../src/feed-surface.js"></script>
+<script src="../src/filter-runtime.js"></script>
 <script src="../src/content.js"></script>
 <script src="../src/panel.js"></script>
 
 <script>
-// ---- 自断言：按场景顺序执行，结果汇总写入 #rgf-e2e-result ----
-(async () => {
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  async function until(fn, ms = 3000) {
-    const start = Date.now();
-    for (;;) {
-      let value;
-      try { value = fn(); } catch { value = null; }
-      if (value) return value;
-      if (Date.now() - start > ms) return null;
-      await sleep(50);
-    }
-  }
-  const results = [];
-  const check = (name, actual, expected) => results.push({
-    name, ok: JSON.stringify(actual) === JSON.stringify(expected), actual, expected,
-  });
-
-  const store = window.__rgfStore;
-  const fixture = window.__fixture;
-  const menu = fixture.details;
+E2EHarness.run(async (t) => {
   const badgeText = () => document.querySelector('#rgf-badge')?.textContent ?? null;
   const display = (id) => document.getElementById(id)?.style.display ?? '';
   const visible = (id) => display(id) !== 'none';
+  const stored = async (key) => (await chrome.storage.sync.get([key]))[key];
+  const setStored = (obj) => chrome.storage.sync.set(obj);
+  const storageSnapshot = () => chrome.storage.sync.get([
+    'rgf.enabled', 'rgf.scope', 'rgf.sections', 'rgf.cardTypes',
+    'rgf.blockedActors', 'rgf.blockedRepos', 'rgf.nativeGroups',
+  ]);
+  const menu = document.getElementById('feed-filter-menu');
+  const panelHost = document.querySelector('#feed-filter-menu feed-filter .pt-2.overflow-auto');
   const allItems = [
     'item-merged', 'item-pr', 'item-issue', 'item-release', 'item-release-body',
     'item-starred', 'item-listed', 'item-follow-dg', 'item-created-dg',
@@ -307,18 +53,18 @@ PULL_REQUEST / ISSUE / ANNOUNCEMENT、未识别类型诊断、原生面板不被
     'item-unknown', 'item-grouped',
   ];
 
-  const ready = await until(() => document.querySelector('#rgf-badge')?.textContent);
-  check('扩展初始化（角标出现）', !!ready, true);
-
   // ---- 场景 1：基线 ----
-  await until(() => document.querySelectorAll('.rgf-quick-btn button').length >= 46);
-  check('基线：18 个条目全部显示', [allItems.length, allItems.every(visible)], [18, true]);
-  check('基线：角标文案', badgeText(), '暂无隐藏动态');
-  check('基线：类型快捷按钮 15 个', document.querySelectorAll('.rgf-quick-btn button[data-rgf-dim="type"]').length, 15);
-  check('基线：发起者快捷按钮 14 个', document.querySelectorAll('.rgf-quick-btn button[data-rgf-dim="actor"]').length, 14);
-  check('基线：仓库快捷按钮 17 个', document.querySelectorAll('.rgf-quick-btn button[data-rgf-dim="repo"]').length, 17);
-  check('基线：公告条目提供类型快捷按钮', document.querySelector('#item-announcement .rgf-quick-btn button[data-rgf-dim="type"]')?.textContent, '隐藏此类动态');
-  check('基线：无类型条目仍提供发起者/仓库按钮', [
+  const ready = await t.waitFor(() => document.querySelector('#rgf-badge')?.textContent);
+  t.check('扩展初始化（角标出现）', !!ready, true);
+
+  await t.waitFor(() => document.querySelectorAll('.rgf-quick-btn button').length >= 46);
+  t.check('基线：18 个条目全部显示', [allItems.length, allItems.every(visible)], [18, true]);
+  t.check('基线：角标文案', badgeText(), '暂无隐藏动态');
+  t.check('基线：类型快捷按钮 15 个', document.querySelectorAll('.rgf-quick-btn button[data-rgf-dim="type"]').length, 15);
+  t.check('基线：发起者快捷按钮 14 个', document.querySelectorAll('.rgf-quick-btn button[data-rgf-dim="actor"]').length, 14);
+  t.check('基线：仓库快捷按钮 17 个', document.querySelectorAll('.rgf-quick-btn button[data-rgf-dim="repo"]').length, 17);
+  t.check('基线：公告条目提供类型快捷按钮', document.querySelector('#item-announcement .rgf-quick-btn button[data-rgf-dim="type"]')?.textContent, '隐藏此类动态');
+  t.check('基线：无类型条目仍提供发起者/仓库按钮', [
     !!document.querySelector('#item-translated .rgf-quick-btn button[data-rgf-dim="type"]'),
     !!document.querySelector('#item-translated .rgf-quick-btn button[data-rgf-dim="actor"]'),
     !!document.querySelector('#item-translated .rgf-quick-btn button[data-rgf-dim="repo"]'),
@@ -326,64 +72,63 @@ PULL_REQUEST / ISSUE / ANNOUNCEMENT、未识别类型诊断、原生面板不被
     !!document.querySelector('#item-unknown .rgf-quick-btn button[data-rgf-dim="actor"]'),
     !!document.querySelector('#item-unknown .rgf-quick-btn button[data-rgf-dim="repo"]'),
   ], [false, true, true, false, true, true]);
-  check('基线：推荐卡无发起者只挂类型/仓库按钮', [
+  t.check('基线：推荐卡无发起者只挂类型/仓库按钮', [
     !!document.querySelector('#item-rec-foryou .rgf-quick-btn button[data-rgf-dim="type"]'),
     !!document.querySelector('#item-rec-foryou .rgf-quick-btn button[data-rgf-dim="actor"]'),
     !!document.querySelector('#item-rec-foryou .rgf-quick-btn button[data-rgf-dim="repo"]'),
   ], [true, false, true]);
-  check('基线：子卡不挂快捷按钮', [
+  t.check('基线：子卡不挂快捷按钮', [
     !!document.querySelector('#item-release-body .rgf-quick-btn'),
     !!document.querySelector('#item-grouped-child .rgf-quick-btn'),
     !!document.querySelector('#item-grouped .rgf-quick-btn button[data-rgf-dim="type"]'),
   ], [false, false, true]);
 
-  const block = await until(() => document.querySelector('#feed-filter-menu feed-filter .pt-2.overflow-auto > .rgf-filter-block'));
-  check('面板：注入区块进入新版宿主', !!block, true);
-  check('面板：14 个事件类型开关', block?.querySelectorAll('input[data-event-key]').length, 14);
-  check('面板：推荐细分为两个独立开关', [
+  const block = await t.waitFor(() => document.querySelector('#feed-filter-menu feed-filter .pt-2.overflow-auto > .rgf-filter-block'));
+  t.check('面板：注入区块进入新版宿主', !!block, true);
+  t.check('面板：14 个事件类型开关', block?.querySelectorAll('input[data-event-key]').length, 14);
+  t.check('面板：推荐细分为两个独立开关', [
     !!block?.querySelector('input[data-event-key="REPOSITORY_RECOMMENDATION:FOR_YOU"]'),
     !!block?.querySelector('input[data-event-key="REPOSITORY_RECOMMENDATION:FOLLOWED"]'),
   ], [true, true]);
-  check('面板：3 个事件大类开关', block?.querySelectorAll('input[data-section]').length, 3);
-  check('面板：4 个角色单选', block?.querySelectorAll('input[data-role-mode]').length, 4);
-  check('面板：只看我仓库开关', block?.querySelectorAll('input[data-scope="onlyMyRepos"]').length, 1);
-  check('面板：不再注入原生分组开关', block?.querySelectorAll('input[data-native-group-switch]').length, 0);
+  t.check('面板：3 个事件大类开关', block?.querySelectorAll('input[data-section]').length, 3);
+  t.check('面板：4 个角色单选', block?.querySelectorAll('input[data-role-mode]').length, 4);
+  t.check('面板：只看我仓库开关', block?.querySelectorAll('input[data-scope="onlyMyRepos"]').length, 1);
+  t.check('面板：不再注入原生分组开关', block?.querySelectorAll('input[data-native-group-switch]').length, 0);
   const groupHeadings = [...block.querySelectorAll('.rgf-subfilters > .tmp-px-3 > h5')].map((h) => h.textContent);
-  check('面板：三个类型分组', groupHeadings.filter((t) => ['社交动态', '仓库活动', '发现内容'].includes(t)), ['社交动态', '仓库活动', '发现内容']);
-  check('面板：区块顺序', groupHeadings, ['角色范围', '事件大类', '社交动态', '仓库活动', '发现内容', '发起者', '仓库']);
-  await until(() => block.querySelectorAll('input[data-actor]').length >= 6 && block.querySelectorAll('input[data-repo]').length >= 13);
-  check('面板：识别到 6 个发起者', [...block.querySelectorAll('input[data-actor]')].map((i) => i.dataset.actor), ['alice', 'acme-org', 'bob', 'carol', 'dave', 'erin']);
-  check('面板：识别到 13 个顶层仓库', [...block.querySelectorAll('input[data-repo]')].map((i) => i.dataset.repo), ['alice/web-toolkit', 'acme-org/lib', 'other/tool', 'other/toolbox', 'carol/notes', 'carol/new-repo', 'carol/secret', 'dave/announcements', 'suggest/alpha', 'popular/beta', 'popular/gamma', 'sponsor/project', 'other/group-one']);
-  check('面板：嵌套子卡仓库不入列表', !!block.querySelector('input[data-repo="other/group-two"]'), false);
-  check('面板：摘要初始文案含未识别', block.querySelector('[data-rgf-summary]')?.textContent, '暂无隐藏动态 · 未识别 2 条');
-  check('诊断：控制台列出未识别 card_type', fixture.consoleLogs.some((line) => line.includes('未识别事件类型 2 条') && line.includes('SPONSORED_REPOSITORY×1') && line.includes('(none)×1')), true);
+  t.check('面板：三个类型分组', groupHeadings.filter((text) => ['社交动态', '仓库活动', '发现内容'].includes(text)), ['社交动态', '仓库活动', '发现内容']);
+  t.check('面板：区块顺序', groupHeadings, ['角色范围', '事件大类', '社交动态', '仓库活动', '发现内容', '发起者', '仓库']);
+  await t.waitFor(() => block.querySelectorAll('input[data-actor]').length >= 6 && block.querySelectorAll('input[data-repo]').length >= 13);
+  t.check('面板：识别到 6 个发起者', [...block.querySelectorAll('input[data-actor]')].map((input) => input.dataset.actor), ['alice', 'acme-org', 'bob', 'carol', 'dave', 'erin']);
+  t.check('面板：识别到 13 个顶层仓库', [...block.querySelectorAll('input[data-repo]')].map((input) => input.dataset.repo), ['alice/web-toolkit', 'acme-org/lib', 'other/tool', 'other/toolbox', 'carol/notes', 'carol/new-repo', 'carol/secret', 'dave/announcements', 'suggest/alpha', 'popular/beta', 'popular/gamma', 'sponsor/project', 'other/group-one']);
+  t.check('面板：嵌套子卡仓库不入列表', !!block.querySelector('input[data-repo="other/group-two"]'), false);
+  t.check('面板：摘要初始文案含未识别', block.querySelector('[data-rgf-summary]')?.textContent, '暂无隐藏动态 · 未识别 2 条');
+  t.check('诊断：控制台列出未识别 card_type', t.logs.some((line) => line.includes('未识别事件类型 2 条') && line.includes('SPONSORED_REPOSITORY×1') && line.includes('(none)×1')), true);
+
   const badgeEl = document.getElementById('rgf-badge');
   badgeEl.replaceWith(badgeEl.cloneNode(true));
-  await sleep(150);
   document.getElementById('rgf-badge').click();
-  await until(() => /已临时撤销过滤/.test(badgeText()));
-  check('角标：DOM 克隆后点击仍能临时撤销', badgeText(), '已临时撤销过滤 · 隐藏计数 0（点击恢复）');
+  await t.waitFor(() => /已临时撤销过滤/.test(badgeText() || ''));
+  t.check('角标：DOM 克隆后点击仍能临时撤销', badgeText(), '已临时撤销过滤 · 隐藏计数 0（点击恢复）');
   document.getElementById('rgf-badge').click();
-  await until(() => badgeText() === '暂无隐藏动态');
-  check('角标：克隆后再次点击恢复过滤', badgeText(), '暂无隐藏动态');
+  await t.waitFor(() => badgeText() === '暂无隐藏动态');
+  t.check('角标：克隆后再次点击恢复过滤', badgeText(), '暂无隐藏动态');
 
   const rect = block.getBoundingClientRect();
-  const hostRect = fixture.host.getBoundingClientRect();
-  check('面板：区块在宿主内', rect.left >= hostRect.left - 1 && rect.right <= hostRect.right + 1, true);
+  const hostRect = panelHost.getBoundingClientRect();
+  t.check('面板：区块在宿主内', rect.left >= hostRect.left - 1 && rect.right <= hostRect.right + 1, true);
 
   // ---- 场景 2：原生分组完全 pass-through ----
   const nativeInputs = [...document.querySelectorAll('#feed-filter-menu input[data-targets="feed-filter.inputs"]')];
-  check('原生：9 个维度', nativeInputs.length, 9);
-  check('原生：扩展未改写复选框', nativeInputs.every((input) => input.checked), true);
-  check('原生：未写入 rgf.nativeGroups', 'rgf.nativeGroups' in store, false);
+  t.check('原生：9 个维度', nativeInputs.length, 9);
+  t.check('原生：扩展未改写复选框', nativeInputs.every((input) => input.checked), true);
+  t.check('原生：未写入 rgf.nativeGroups', 'rgf.nativeGroups' in await storageSnapshot(), false);
 
   let nativeClickPrevented = null;
   const starsInput = nativeInputs.find((input) => input.name === 'Stars');
   starsInput.addEventListener('click', (event) => { nativeClickPrevented = event.defaultPrevented; });
   starsInput.click();
-  await sleep(100);
-  check('原生：Stars 点击未被拦截', nativeClickPrevented, false);
-  check('原生：Stars 状态由 GitHub 自己翻转', starsInput.checked, false);
+  t.check('原生：Stars 点击未被拦截', nativeClickPrevented, false);
+  t.check('原生：Stars 状态由 GitHub 自己翻转', starsInput.checked, false);
   starsInput.checked = true;
 
   let savePrevented = null;
@@ -394,48 +139,44 @@ PULL_REQUEST / ISSUE / ANNOUNCEMENT、未识别类型诊断、原生面板不被
   });
   menu.setAttribute('open', '');
   saveBtn.click();
-  await sleep(100);
-  check('原生：Save 未被拦截', savePrevented, false);
-  check('原生：Save 正常关闭菜单', menu.hasAttribute('open'), false);
+  t.check('原生：Save 未被拦截', savePrevented, false);
+  t.check('原生：Save 正常关闭菜单', menu.hasAttribute('open'), false);
 
-  const storeBeforeReset = JSON.stringify(store);
+  const storeBeforeReset = JSON.stringify(await storageSnapshot());
   const blockBeforeReset = document.querySelector('.rgf-filter-block');
   let resetPrevented = null;
   const resetBtn = [...menu.querySelectorAll('button')].find((button) => /reset/i.test(button.textContent));
   resetBtn.addEventListener('click', (event) => { resetPrevented = event.defaultPrevented; });
   menu.setAttribute('open', '');
   resetBtn.click();
-  await sleep(100);
-  check('原生：Reset 未被拦截', resetPrevented, false);
-  check('原生：Reset 不改写扩展设置', JSON.stringify(store), storeBeforeReset);
-  check('原生：Reset 后注入区块保持原节点', blockBeforeReset === document.querySelector('.rgf-filter-block'), true);
+  t.check('原生：Reset 未被拦截', resetPrevented, false);
+  t.check('原生：Reset 不改写扩展设置', JSON.stringify(await storageSnapshot()), storeBeforeReset);
+  t.check('原生：Reset 后注入区块保持原节点', blockBeforeReset === document.querySelector('.rgf-filter-block'), true);
   menu.setAttribute('open', '');
-  await sleep(100);
-  check('原生：重新打开面板后注入区块仍在', !!menu.querySelector('.rgf-filter-block'), true);
+  t.check('原生：重新打开面板后注入区块仍在', !!menu.querySelector('.rgf-filter-block'), true);
 
   // ---- 场景 3：类型开关 ----
   const toggleType = async (type, checked) => {
     const input = document.querySelector(`.rgf-filter-block input[data-event-key="${type}"]`);
     input.checked = checked;
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    await sleep(150);
   };
 
   await toggleType('STARRED_REPOSITORY', false);
-  await until(() => !visible('item-starred') && !visible('item-grouped'));
-  check('类型：Star 条目隐藏', visible('item-starred'), false);
-  check('类型：分组卡按顶层条目隐藏', visible('item-grouped'), false);
-  check('类型：同组其他条目不受影响', visible('item-merged'), true);
-  check('类型：原生 Stars 复选框仍为 true', starsInput.checked, true);
+  await t.waitFor(() => !visible('item-starred') && !visible('item-grouped'));
+  t.check('类型：Star 条目隐藏', visible('item-starred'), false);
+  t.check('类型：分组卡按顶层条目隐藏', visible('item-grouped'), false);
+  t.check('类型：同组其他条目不受影响', visible('item-merged'), true);
+  t.check('类型：原生 Stars 复选框仍为 true', starsInput.checked, true);
 
   await toggleType('PULL_REQUEST', false);
-  await until(() => !visible('item-pr'));
-  check('类型：新 PR 条目隐藏', visible('item-pr'), false);
+  await t.waitFor(() => !visible('item-pr'));
+  t.check('类型：新 PR 条目隐藏', visible('item-pr'), false);
   await toggleType('ISSUE', false);
-  await until(() => !visible('item-issue'));
-  check('类型：Issue 条目隐藏', visible('item-issue'), false);
+  await t.waitFor(() => !visible('item-issue'));
+  t.check('类型：Issue 条目隐藏', visible('item-issue'), false);
 
-  await chrome.storage.sync.set({ 'rgf.cardTypes': {
+  await setStored({ 'rgf.cardTypes': {
     STARRED_REPOSITORY: false, FORKED_REPOSITORY: false, PULL_REQUEST: false, ISSUE: false,
     ADDED_TO_LIST: false, FOLLOW: false, CREATED_REPOSITORY: false,
     PRIVATE_TO_PUBLIC_REPOSITORY: false, MERGED_PULL_REQUEST: false,
@@ -443,248 +184,273 @@ PULL_REQUEST / ISSUE / ANNOUNCEMENT、未识别类型诊断、原生面板不被
     'REPOSITORY_RECOMMENDATION:FOLLOWED': false, TRENDING_REPOSITORY: false,
     ANNOUNCEMENT: false,
   } });
-  await sleep(300);
-  check('类型：公告条目按类型隐藏', visible('item-announcement'), false);
-  check('类型：推荐细分全部隐藏', [
+  await t.waitFor(() => !visible('item-announcement')
+    && !visible('item-rec-foryou') && !visible('item-rec-followed') && !visible('item-rec-fallback')
+    && !visible('item-added-dg')
+    && /本地已隐藏 15 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent || ''));
+  t.check('类型：公告条目按类型隐藏', visible('item-announcement'), false);
+  t.check('类型：推荐细分全部隐藏', [
     visible('item-rec-foryou'), visible('item-rec-followed'), visible('item-rec-fallback'),
   ], [false, false, false]);
-  check('类型：未识别与无类型条目不误杀', [visible('item-unknown'), visible('item-translated')], [true, true]);
-  check('类型：无 hydro 的加入 List 归类正确', visible('item-added-dg'), false);
-  check('类型：隐藏计数只算顶层已识别条目', /本地已隐藏 15 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
+  t.check('类型：未识别与无类型条目不误杀', [visible('item-unknown'), visible('item-translated')], [true, true]);
+  t.check('类型：无 hydro 的加入 List 归类正确', visible('item-added-dg'), false);
+  t.check('类型：隐藏计数只算顶层已识别条目', /本地已隐藏 15 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
 
-  await chrome.storage.sync.set({ 'rgf.cardTypes': {} });
-  await until(() => allItems.every(visible));
-  check('类型：清空后全部恢复', allItems.every(visible), true);
+  await setStored({ 'rgf.cardTypes': {} });
+  await t.waitFor(() => allItems.every(visible));
+  t.check('类型：清空后全部恢复', allItems.every(visible), true);
 
   // ---- 场景 3b：推荐细分独立开关 ----
   const followedInput = block.querySelector('input[data-event-key="REPOSITORY_RECOMMENDATION:FOLLOWED"]');
   followedInput.checked = false;
   followedInput.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => !visible('item-rec-followed') && !visible('item-rec-fallback'));
-  check('推荐细分：隐藏关注来源两类条目', [
+  await t.waitFor(() => !visible('item-rec-followed') && !visible('item-rec-fallback'));
+  t.check('推荐细分：隐藏关注来源两类条目', [
     visible('item-rec-followed'), visible('item-rec-fallback'), visible('item-rec-foryou'),
   ], [false, false, true]);
-  check('推荐细分：持久化独立键', store['rgf.cardTypes']['REPOSITORY_RECOMMENDATION:FOLLOWED'], false);
-  check('推荐细分：另一细分仍勾选', block.querySelector('input[data-event-key="REPOSITORY_RECOMMENDATION:FOR_YOU"]').checked, true);
+  t.check('推荐细分：持久化独立键', (await stored('rgf.cardTypes'))['REPOSITORY_RECOMMENDATION:FOLLOWED'], false);
+  t.check('推荐细分：另一细分仍勾选', block.querySelector('input[data-event-key="REPOSITORY_RECOMMENDATION:FOR_YOU"]').checked, true);
   followedInput.checked = true;
   followedInput.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => allItems.every(visible));
-  check('推荐细分：恢复后全部显示', allItems.every(visible), true);
+  await t.waitFor(() => allItems.every(visible));
+  t.check('推荐细分：恢复后全部显示', allItems.every(visible), true);
 
   // ---- 场景 3c：DOM 克隆/形态变更后快捷按钮仍生效 ----
   const followWrap = document.querySelector('#item-follow-dg > .rgf-quick-btn');
   const clonedFollowWrap = followWrap.cloneNode(true);
   followWrap.replaceWith(clonedFollowWrap);
-  await sleep(250);
   clonedFollowWrap.querySelector('button[data-rgf-dim="type"]').click();
-  await until(() => !visible('item-follow-dg'));
-  check('克隆：DOM 克隆后的快捷按钮仍能隐藏', visible('item-follow-dg'), false);
-  check('克隆：面板类型开关实时镜像', block.querySelector('input[data-event-key="FOLLOW"]').checked, false);
+  await t.waitFor(() => !visible('item-follow-dg')
+    && block.querySelector('input[data-event-key="FOLLOW"]')?.checked === false);
+  t.check('克隆：DOM 克隆后的快捷按钮仍能隐藏', visible('item-follow-dg'), false);
+  t.check('克隆：面板类型开关实时镜像', block.querySelector('input[data-event-key="FOLLOW"]').checked, false);
   const followRestore = block.querySelector('input[data-event-key="FOLLOW"]');
   followRestore.checked = true;
   followRestore.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => visible('item-follow-dg'));
-  check('克隆：面板恢复后条目显示', visible('item-follow-dg'), true);
+  await t.waitFor(() => visible('item-follow-dg') && followRestore.checked === true);
+  t.check('克隆：面板恢复后条目显示', visible('item-follow-dg'), true);
 
   // ---- 场景 4：角色范围 ----
-  await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'orgs' } });
-  await until(() => visible('item-release') && !visible('item-merged'));
-  check('角色：组织条目显示', visible('item-release'), true);
-  check('角色：分组发布体继承组织主卡', visible('item-release-body'), true);
-  check('角色：用户条目隐藏', [visible('item-merged'), visible('item-starred'), visible('item-listed')], [false, false, false]);
+  await setStored({ 'rgf.scope': { roleMode: 'orgs' } });
+  await t.waitFor(() => visible('item-release') && visible('item-release-body')
+    && !visible('item-merged') && !visible('item-starred') && !visible('item-listed'));
+  t.check('角色：组织条目显示', visible('item-release'), true);
+  t.check('角色：分组发布体继承组织主卡', visible('item-release-body'), true);
+  t.check('角色：用户条目隐藏', [visible('item-merged'), visible('item-starred'), visible('item-listed')], [false, false, false]);
 
-  await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'self' } });
-  await until(() => visible('item-merged') && !visible('item-release'));
-  check('角色：自己显示', [visible('item-merged'), visible('item-pr'), visible('item-issue')], [true, true, true]);
-  check('角色：组织与他人的条目隐藏', [visible('item-release'), visible('item-starred'), visible('item-follow-dg')], [false, false, false]);
-  check('角色：无发起者的条目仍可见', visible('item-translated'), true);
+  await setStored({ 'rgf.scope': { roleMode: 'self' } });
+  await t.waitFor(() => visible('item-merged') && visible('item-pr') && visible('item-issue')
+    && visible('item-translated') && !visible('item-release') && !visible('item-starred') && !visible('item-follow-dg'));
+  t.check('角色：自己显示', [visible('item-merged'), visible('item-pr'), visible('item-issue')], [true, true, true]);
+  t.check('角色：组织与他人的条目隐藏', [visible('item-release'), visible('item-starred'), visible('item-follow-dg')], [false, false, false]);
+  t.check('角色：无发起者的条目仍可见', visible('item-translated'), true);
 
-  await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'users' } });
-  await until(() => visible('item-starred') && !visible('item-merged'));
-  check('角色：其他用户显示', visible('item-starred'), true);
-  check('角色：自己与组织隐藏', [visible('item-merged'), visible('item-release')], [false, false]);
+  await setStored({ 'rgf.scope': { roleMode: 'users' } });
+  await t.waitFor(() => visible('item-starred') && !visible('item-merged') && !visible('item-release'));
+  t.check('角色：其他用户显示', visible('item-starred'), true);
+  t.check('角色：自己与组织隐藏', [visible('item-merged'), visible('item-release')], [false, false]);
 
   // ---- 场景 5：只看我仓库 ----
-  await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'all', onlyMyRepos: true } });
-  await until(() => visible('item-merged') && !visible('item-starred'));
-  check('仓库：自有仓库显示', visible('item-merged'), true);
-  check('仓库：外部仓库隐藏', [visible('item-release'), visible('item-starred'), visible('item-listed')], [false, false, false]);
-  await chrome.storage.sync.set({ 'rgf.scope': {} });
-  await until(() => allItems.every(visible));
+  await setStored({ 'rgf.scope': { roleMode: 'all', onlyMyRepos: true } });
+  await t.waitFor(() => visible('item-merged') && !visible('item-starred') && !visible('item-release') && !visible('item-listed'));
+  t.check('仓库：自有仓库显示', visible('item-merged'), true);
+  t.check('仓库：外部仓库隐藏', [visible('item-release'), visible('item-starred'), visible('item-listed')], [false, false, false]);
+  await setStored({ 'rgf.scope': {} });
+  await t.waitFor(() => allItems.every(visible));
 
   // ---- 场景 5b：事件大类开关（面板 → 条目） ----
   const sectionInput = block.querySelector('input[data-section="仓库活动"]');
   sectionInput.checked = false;
   sectionInput.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => !visible('item-merged'));
-  check('大类：仓库活动整组隐藏', [
+  await t.waitFor(() => !visible('item-merged') && !visible('item-pr') && !visible('item-issue')
+    && !visible('item-release') && !visible('item-release-body') && !visible('item-public-dg')
+    && !visible('item-announcement')
+    && /本地已隐藏 6 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent || '')
+    && /已隐藏 6 条动态/.test(badgeText() || ''));
+  t.check('大类：仓库活动整组隐藏', [
     visible('item-merged'), visible('item-pr'), visible('item-issue'),
     visible('item-release'), visible('item-release-body'), visible('item-public-dg'),
     visible('item-announcement'),
   ], [false, false, false, false, false, false, false]);
-  check('大类：社交动态与发现内容保留', [
+  t.check('大类：社交动态与发现内容保留', [
     visible('item-starred'), visible('item-follow-dg'), visible('item-created-dg'),
     visible('item-listed'), visible('item-added-dg'), visible('item-translated'),
   ], [true, true, true, true, true, true]);
-  check('大类：持久化到 sections', store['rgf.sections'], { '仓库活动': false });
-  check('大类：面板摘要实时更新', /本地已隐藏 6 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
-  await until(() => /已隐藏 6 条动态/.test(badgeText()));
+  t.check('大类：持久化到 sections', await stored('rgf.sections'), { '仓库活动': false });
+  t.check('大类：面板摘要实时更新', /本地已隐藏 6 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
 
   sectionInput.checked = true;
   sectionInput.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => store['rgf.sections']?.['仓库活动'] === true && allItems.every(visible));
-  check('大类：恢复后全部显示', allItems.every(visible), true);
-  check('大类：摘要恢复', block.querySelector('[data-rgf-summary]')?.textContent, '暂无隐藏动态 · 未识别 2 条');
+  await t.waitFor(async () => (await stored('rgf.sections'))?.['仓库活动'] === true
+    && allItems.every(visible)
+    && block.querySelector('[data-rgf-summary]')?.textContent === '暂无隐藏动态 · 未识别 2 条');
+  t.check('大类：恢复后全部显示', allItems.every(visible), true);
+  t.check('大类：摘要恢复', block.querySelector('[data-rgf-summary]')?.textContent, '暂无隐藏动态 · 未识别 2 条');
 
   const socialSectionInput = block.querySelector('input[data-section="社交动态"]');
   const followInput = block.querySelector('input[data-event-key="FOLLOW"]');
   followInput.checked = false;
   followInput.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => !visible('item-follow-dg'));
-  check('大类独立：类型开关不改变大类勾选', socialSectionInput.checked, true);
+  await t.waitFor(() => !visible('item-follow-dg'));
+  t.check('大类独立：类型开关不改变大类勾选', socialSectionInput.checked, true);
   socialSectionInput.checked = false;
   socialSectionInput.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => !visible('item-starred') && !visible('item-created-dg') && !visible('item-grouped'));
-  check('大类独立：关闭大类隐藏其余条目', [
+  await t.waitFor(() => !visible('item-starred') && !visible('item-created-dg') && !visible('item-grouped'));
+  t.check('大类独立：关闭大类隐藏其余条目', [
     visible('item-starred'), visible('item-created-dg'), visible('item-grouped'),
   ], [false, false, false]);
   socialSectionInput.checked = true;
   socialSectionInput.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => store['rgf.sections']?.['社交动态'] === true
+  await t.waitFor(async () => (await stored('rgf.sections'))?.['社交动态'] === true
     && visible('item-starred') && visible('item-created-dg') && visible('item-grouped'));
-  check('大类独立：恢复大类保留类型开关', [
+  t.check('大类独立：恢复大类保留类型开关', [
     socialSectionInput.checked, visible('item-follow-dg'),
     block.querySelector('input[data-event-key="FOLLOW"]').checked,
   ], [true, false, false]);
-  await sleep(150);
-  await chrome.storage.sync.set({ 'rgf.cardTypes': {} });
-  await until(() => allItems.every(visible));
+  await t.waitFor(() => block.querySelector('input[data-event-key="FOLLOW"]')?.checked === false);
+  await setStored({ 'rgf.cardTypes': {} });
+  await t.waitFor(() => allItems.every(visible));
 
   // ---- 场景 5c：发起者快捷按钮 ↔ 面板实时对应 ----
   const actorQuick = document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="actor"]');
-  check('发起者：快捷按钮初始文案', actorQuick?.textContent, '隐藏 @bob');
+  t.check('发起者：快捷按钮初始文案', actorQuick?.textContent, '隐藏 @bob');
   actorQuick.click();
-  await until(() => store['rgf.blockedActors']?.includes('bob') && !visible('item-starred'));
-  check('发起者：快捷按钮隐藏条目', visible('item-starred'), false);
-  check('发起者：快捷按钮同时隐藏同发起者分组卡', visible('item-grouped'), false);
-  check('发起者：持久化到 blockedActors', store['rgf.blockedActors'], ['bob']);
-  check('发起者：快捷按钮切换为恢复态', [actorQuick.textContent, actorQuick.getAttribute('aria-pressed')], ['恢复 @bob', 'true']);
-  await until(() => block.querySelector('input[data-actor="bob"]')?.checked === false);
-  check('发起者：面板复选框实时取消勾选', block.querySelector('input[data-actor="bob"]')?.checked, false);
-  check('发起者：面板摘要同步', /本地已隐藏 2 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
+  await t.waitFor(async () => (await stored('rgf.blockedActors'))?.includes('bob')
+    && !visible('item-starred') && !visible('item-grouped')
+    && actorQuick.textContent === '恢复 @bob' && actorQuick.getAttribute('aria-pressed') === 'true'
+    && block.querySelector('input[data-actor="bob"]')?.checked === false
+    && /本地已隐藏 2 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent || ''));
+  t.check('发起者：快捷按钮隐藏条目', visible('item-starred'), false);
+  t.check('发起者：快捷按钮同时隐藏同发起者分组卡', visible('item-grouped'), false);
+  t.check('发起者：持久化到 blockedActors', await stored('rgf.blockedActors'), ['bob']);
+  t.check('发起者：快捷按钮切换为恢复态', [actorQuick.textContent, actorQuick.getAttribute('aria-pressed')], ['恢复 @bob', 'true']);
+  t.check('发起者：面板复选框实时取消勾选', block.querySelector('input[data-actor="bob"]')?.checked, false);
+  t.check('发起者：面板摘要同步', /本地已隐藏 2 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
 
   const bobInput = block.querySelector('input[data-actor="bob"]');
   bobInput.checked = true;
   bobInput.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => visible('item-starred') && visible('item-grouped') && store['rgf.blockedActors']?.length === 0);
-  check('发起者：面板恢复后条目显示', [visible('item-starred'), visible('item-grouped')], [true, true]);
-  check('发起者：快捷按钮实时回到隐藏态', [actorQuick.textContent, actorQuick.getAttribute('aria-pressed')], ['隐藏 @bob', 'false']);
-  check('发起者：面板复选框保持勾选', block.querySelector('input[data-actor="bob"]').checked, true);
+  await t.waitFor(async () => visible('item-starred') && visible('item-grouped')
+    && (await stored('rgf.blockedActors'))?.length === 0
+    && actorQuick.textContent === '隐藏 @bob' && actorQuick.getAttribute('aria-pressed') === 'false'
+    && bobInput.checked === true);
+  t.check('发起者：面板恢复后条目显示', [visible('item-starred'), visible('item-grouped')], [true, true]);
+  t.check('发起者：快捷按钮实时回到隐藏态', [actorQuick.textContent, actorQuick.getAttribute('aria-pressed')], ['隐藏 @bob', 'false']);
+  t.check('发起者：面板复选框保持勾选', block.querySelector('input[data-actor="bob"]').checked, true);
 
   // ---- 场景 5d：仓库快捷按钮 ↔ 面板实时对应 ----
   const repoQuick = document.querySelector('#item-created-dg .rgf-quick-btn button[data-rgf-dim="repo"]');
-  check('仓库：快捷按钮初始文案', repoQuick?.textContent, '隐藏此仓库');
+  t.check('仓库：快捷按钮初始文案', repoQuick?.textContent, '隐藏此仓库');
   repoQuick.click();
-  await until(() => store['rgf.blockedRepos']?.includes('carol/new-repo') && !visible('item-created-dg'));
-  check('仓库：快捷按钮隐藏条目', visible('item-created-dg'), false);
-  check('仓库：同发起者其他仓库不受影响', visible('item-follow-dg'), true);
-  check('仓库：持久化到 blockedRepos', store['rgf.blockedRepos'], ['carol/new-repo']);
-  await until(() => block.querySelector('input[data-repo="carol/new-repo"]')?.checked === false);
-  check('仓库：面板复选框实时取消勾选', block.querySelector('input[data-repo="carol/new-repo"]')?.checked, false);
-  check('仓库：快捷按钮切换为恢复态', [repoQuick.textContent, repoQuick.getAttribute('aria-pressed')], ['恢复此仓库', 'true']);
+  await t.waitFor(async () => (await stored('rgf.blockedRepos'))?.includes('carol/new-repo')
+    && !visible('item-created-dg')
+    && repoQuick.textContent === '恢复此仓库' && repoQuick.getAttribute('aria-pressed') === 'true'
+    && block.querySelector('input[data-repo="carol/new-repo"]')?.checked === false);
+  t.check('仓库：快捷按钮隐藏条目', visible('item-created-dg'), false);
+  t.check('仓库：同发起者其他仓库不受影响', visible('item-follow-dg'), true);
+  t.check('仓库：持久化到 blockedRepos', await stored('rgf.blockedRepos'), ['carol/new-repo']);
+  t.check('仓库：面板复选框实时取消勾选', block.querySelector('input[data-repo="carol/new-repo"]')?.checked, false);
+  t.check('仓库：快捷按钮切换为恢复态', [repoQuick.textContent, repoQuick.getAttribute('aria-pressed')], ['恢复此仓库', 'true']);
 
   const repoInput = block.querySelector('input[data-repo="carol/new-repo"]');
   repoInput.checked = true;
   repoInput.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => visible('item-created-dg') && store['rgf.blockedRepos']?.length === 0);
-  check('仓库：面板恢复后条目显示', visible('item-created-dg'), true);
-  check('仓库：快捷按钮实时回到隐藏态', [repoQuick.textContent, repoQuick.getAttribute('aria-pressed')], ['隐藏此仓库', 'false']);
+  await t.waitFor(async () => visible('item-created-dg')
+    && (await stored('rgf.blockedRepos'))?.length === 0
+    && repoQuick.textContent === '隐藏此仓库' && repoQuick.getAttribute('aria-pressed') === 'false');
+  t.check('仓库：面板恢复后条目显示', visible('item-created-dg'), true);
+  t.check('仓库：快捷按钮实时回到隐藏态', [repoQuick.textContent, repoQuick.getAttribute('aria-pressed')], ['隐藏此仓库', 'false']);
 
   // ---- 场景 5e：推荐细分快捷按钮 ↔ 面板实时对应 ----
   const recQuick = document.querySelector('#item-rec-followed .rgf-quick-btn button[data-rgf-dim="type"]');
-  check('推荐快捷：初始文案', recQuick?.textContent, '隐藏此类动态');
+  t.check('推荐快捷：初始文案', recQuick?.textContent, '隐藏此类动态');
   recQuick.click();
-  await until(() => store['rgf.cardTypes']?.['REPOSITORY_RECOMMENDATION:FOLLOWED'] === false
-    && !visible('item-rec-followed') && !visible('item-rec-fallback'));
-  check('推荐快捷：只隐藏关注细分', [
+  await t.waitFor(async () => (await stored('rgf.cardTypes'))?.['REPOSITORY_RECOMMENDATION:FOLLOWED'] === false
+    && !visible('item-rec-followed') && !visible('item-rec-fallback')
+    && recQuick.textContent === '恢复此类动态' && recQuick.getAttribute('aria-pressed') === 'true'
+    && block.querySelector('input[data-event-key="REPOSITORY_RECOMMENDATION:FOLLOWED"]')?.checked === false
+    && /本地已隐藏 2 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent || ''));
+  t.check('推荐快捷：只隐藏关注细分', [
     visible('item-rec-followed'), visible('item-rec-fallback'), visible('item-rec-foryou'),
   ], [false, false, true]);
-  check('推荐快捷：面板细分开关镜像', [
+  t.check('推荐快捷：面板细分开关镜像', [
     block.querySelector('input[data-event-key="REPOSITORY_RECOMMENDATION:FOLLOWED"]').checked,
     block.querySelector('input[data-event-key="REPOSITORY_RECOMMENDATION:FOR_YOU"]').checked,
   ], [false, true]);
-  check('推荐快捷：按钮切换恢复态', [recQuick.textContent, recQuick.getAttribute('aria-pressed')], ['恢复此类动态', 'true']);
-  check('推荐快捷：摘要计数', /本地已隐藏 2 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
+  t.check('推荐快捷：按钮切换恢复态', [recQuick.textContent, recQuick.getAttribute('aria-pressed')], ['恢复此类动态', 'true']);
+  t.check('推荐快捷：摘要计数', /本地已隐藏 2 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
   const followedRestore = block.querySelector('input[data-event-key="REPOSITORY_RECOMMENDATION:FOLLOWED"]');
   followedRestore.checked = true;
   followedRestore.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => allItems.every(visible));
-  check('推荐快捷：面板恢复后按钮回到隐藏态', [recQuick.textContent, recQuick.getAttribute('aria-pressed')], ['隐藏此类动态', 'false']);
+  await t.waitFor(() => allItems.every(visible)
+    && recQuick.textContent === '隐藏此类动态' && recQuick.getAttribute('aria-pressed') === 'false');
+  t.check('推荐快捷：面板恢复后按钮回到隐藏态', [recQuick.textContent, recQuick.getAttribute('aria-pressed')], ['隐藏此类动态', 'false']);
 
   // ---- 场景 6：快捷按钮 ----
   document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="type"]').click();
-  await until(() => store['rgf.cardTypes']?.STARRED_REPOSITORY === false);
-  await until(() => !visible('item-starred') && !visible('item-grouped'));
-  check('快捷：Star 持久化', store['rgf.cardTypes']?.STARRED_REPOSITORY, false);
-  check('快捷：条目即时隐藏', visible('item-starred'), false);
-  check('快捷：分组卡同步隐藏且只计 1 条', [
+  await t.waitFor(async () => (await stored('rgf.cardTypes'))?.STARRED_REPOSITORY === false
+    && !visible('item-starred') && !visible('item-grouped')
+    && document.querySelector('.rgf-filter-block input[data-event-key="STARRED_REPOSITORY"]').checked === false
+    && document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="type"]').textContent === '恢复此类动态'
+    && document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="type"]').getAttribute('aria-pressed') === 'true'
+    && /本地已隐藏 2 条动态 · 未识别 2 条/.test(document.querySelector('.rgf-panel-summary')?.textContent || ''));
+  t.check('快捷：Star 持久化', (await stored('rgf.cardTypes'))?.STARRED_REPOSITORY, false);
+  t.check('快捷：条目即时隐藏', visible('item-starred'), false);
+  t.check('快捷：分组卡同步隐藏且只计 1 条', [
     visible('item-grouped'), /本地已隐藏 2 条动态 · 未识别 2 条/.test(block.querySelector('[data-rgf-summary]')?.textContent),
   ], [false, true]);
-  check('快捷：面板开关镜像', document.querySelector('.rgf-filter-block input[data-event-key="STARRED_REPOSITORY"]').checked, false);
-  check('快捷：按钮切换为恢复态', [
+  t.check('快捷：面板开关镜像', document.querySelector('.rgf-filter-block input[data-event-key="STARRED_REPOSITORY"]').checked, false);
+  t.check('快捷：按钮切换为恢复态', [
     document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="type"]').textContent,
     document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="type"]').getAttribute('aria-pressed'),
   ], ['恢复此类动态', 'true']);
-  check('快捷：面板摘要镜像', /本地已隐藏 2 条动态 · 未识别 2 条/.test(document.querySelector('.rgf-panel-summary')?.textContent), true);
-  check('快捷：不改写原生复选框', starsInput.checked, true);
+  t.check('快捷：面板摘要镜像', /本地已隐藏 2 条动态 · 未识别 2 条/.test(document.querySelector('.rgf-panel-summary')?.textContent), true);
+  t.check('快捷：不改写原生复选框', starsInput.checked, true);
 
   // ---- 场景 7：角标临时撤销 ----
   document.getElementById('rgf-badge').click();
-  await until(() => visible('item-starred') && visible('item-grouped'));
-  check('撤销：条目恢复显示', [visible('item-starred'), visible('item-grouped')], [true, true]);
-  check('撤销：角标展示将隐藏数', /隐藏计数 2/.test(badgeText()), true);
-  check('撤销：面板摘要展示将隐藏数', /已临时撤销过滤 · 将隐藏 2 条 · 未识别 2 条/.test(document.querySelector('.rgf-panel-summary')?.textContent), true);
+  await t.waitFor(() => visible('item-starred') && visible('item-grouped')
+    && /隐藏计数 2/.test(badgeText() || '')
+    && /已临时撤销过滤 · 将隐藏 2 条 · 未识别 2 条/.test(document.querySelector('.rgf-panel-summary')?.textContent || ''));
+  t.check('撤销：条目恢复显示', [visible('item-starred'), visible('item-grouped')], [true, true]);
+  t.check('撤销：角标展示将隐藏数', /隐藏计数 2/.test(badgeText()), true);
+  t.check('撤销：面板摘要展示将隐藏数', /已临时撤销过滤 · 将隐藏 2 条 · 未识别 2 条/.test(document.querySelector('.rgf-panel-summary')?.textContent), true);
   document.getElementById('rgf-badge').click();
-  await until(() => !visible('item-starred') && !visible('item-grouped'));
+  await t.waitFor(() => !visible('item-starred') && !visible('item-grouped'));
 
   // ---- 场景 8：无限滚动 ----
-  const extra = window.__fixture.makeCard({
+  t.appendCard({
     id: 'item-infinite', hydro: 'STARRED_REPOSITORY', actor: 'bob', repo: 'other/junk', verb: 'starred',
   });
-  fixture.frame.appendChild(extra);
-  await until(() => !visible('item-infinite'));
-  check('加载：新条目按已存类型偏好过滤', visible('item-infinite'), false);
-  await chrome.storage.sync.set({ 'rgf.cardTypes': {} });
-  await until(() => visible('item-infinite'));
-  check('加载：清空偏好后顶层条目全部恢复', allItems.every(visible), true);
+  await t.waitFor(() => !visible('item-infinite'));
+  t.check('加载：新条目按已存类型偏好过滤', visible('item-infinite'), false);
+  await setStored({ 'rgf.cardTypes': {} });
+  await t.waitFor(() => allItems.every(visible));
+  t.check('加载：清空偏好后顶层条目全部恢复', allItems.every(visible), true);
 
   // ---- 场景 9：面板状态同步且不重建 ----
   const blockRef = document.querySelector('.rgf-filter-block');
-  await chrome.storage.sync.set({ 'rgf.cardTypes': { FOLLOW: false } });
-  await until(() => document.querySelector('.rgf-filter-block input[data-event-key="FOLLOW"]').checked === false);
-  check('面板：storage 变更同步开关', blockRef === document.querySelector('.rgf-filter-block'), true);
-  await chrome.storage.sync.set({ 'rgf.cardTypes': {} });
+  await setStored({ 'rgf.cardTypes': { FOLLOW: false } });
+  await t.waitFor(() => document.querySelector('.rgf-filter-block input[data-event-key="FOLLOW"]')?.checked === false);
+  t.check('面板：storage 变更同步开关', blockRef === document.querySelector('.rgf-filter-block'), true);
+  await setStored({ 'rgf.cardTypes': {} });
+  await t.waitFor(() => blockRef.querySelector('input[data-event-key="FOLLOW"]')?.checked === true
+    && allItems.every(visible));
 
   // ---- 场景 10：总开关 ----
-  await chrome.storage.sync.set({ 'rgf.enabled': false });
-  await until(() => allItems.every(visible));
-  check('停用：全部恢复显示', allItems.every(visible), true);
-  check('停用：角标提示', /已停用/.test(badgeText()), true);
-  check('停用：面板摘要提示停用', document.querySelector('.rgf-panel-summary')?.textContent, '扩展已停用 · 全部条目显示');
+  await setStored({ 'rgf.enabled': false });
+  await t.waitFor(() => allItems.every(visible)
+    && /已停用/.test(badgeText() || '')
+    && document.querySelector('.rgf-panel-summary')?.textContent === '扩展已停用 · 全部条目显示');
+  t.check('停用：全部恢复显示', allItems.every(visible), true);
+  t.check('停用：角标提示', /已停用/.test(badgeText()), true);
+  t.check('停用：面板摘要提示停用', document.querySelector('.rgf-panel-summary')?.textContent, '扩展已停用 · 全部条目显示');
   document.getElementById('rgf-badge').click();
-  await until(() => /已隐藏|暂无隐藏/.test(badgeText()));
-  check('停用：点击角标重新启用', store['rgf.enabled'], true);
-  check('停用：重新启用后摘要恢复未识别诊断', document.querySelector('.rgf-panel-summary')?.textContent, '暂无隐藏动态 · 未识别 2 条');
-
-  const pre = document.createElement('pre');
-  pre.id = 'rgf-e2e-result';
-  pre.textContent = JSON.stringify({ pass: results.every((r) => r.ok), results }, null, 1);
-  document.body.appendChild(pre);
-})().catch((error) => {
-  const pre = document.createElement('pre');
-  pre.id = 'rgf-e2e-result';
-  pre.textContent = JSON.stringify({ pass: false, fatal: String(error && error.stack || error) }, null, 1);
-  document.body.appendChild(pre);
+  await t.waitFor(async () => (await stored('rgf.enabled')) === true
+    && /已隐藏|暂无隐藏/.test(badgeText() || '')
+    && document.querySelector('.rgf-panel-summary')?.textContent === '暂无隐藏动态 · 未识别 2 条');
+  t.check('停用：点击角标重新启用', await stored('rgf.enabled'), true);
+  t.check('停用：重新启用后摘要恢复未识别诊断', document.querySelector('.rgf-panel-summary')?.textContent, '暂无隐藏动态 · 未识别 2 条');
 });
 </script>
 </body>
