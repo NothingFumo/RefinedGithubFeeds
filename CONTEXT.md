@@ -93,7 +93,7 @@ _Avoid_: 删除、block
 _Avoid_: 统计、badge number
 
 **临时撤销（Temporary Reveal）**:
-点击角标后本页全部条目临时显示、刷新页面即恢复过滤的动作。
+点击角标后本页全部条目临时显示、刷新页面或显式修改任意过滤条件即恢复过滤的动作。
 _Avoid_: 暂停过滤、bypass
 
 **筛选面板（Filter Panel）**:

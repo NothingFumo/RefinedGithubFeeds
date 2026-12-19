@@ -18,7 +18,7 @@
 - **原生分组完全不接管**：Announcements、Releases、Sponsors、Stars、Repositories、Repository activity、Follows、Recommendations、StarredRelationships 的复选框仍由 GitHub 控制；扩展不改写复选框、不拦截 Save/Reset，Reset to default 不改写扩展设置；Sponsors 与 StarredRelationships 仍为透传
 - **完全仿原生面板**：开关行复用原生 `SelectMenu-item` 标记（图标 + 标题，筛选行带描述 + data-selected）
 - **翻译安全**：优先 `data-hydro-view` 的 `card_type` 与结构化信号（标题角标、Star List 链接、头像 hovercard）；英文文案只作最后回退
-- **角标**：显示本页本地隐藏计数，点击临时撤销过滤（刷新恢复）
+- **角标**：显示本页本地隐藏计数，点击临时撤销过滤（刷新恢复；临时撤销期间修改任意过滤条件也会立即恢复过滤并让修改生效）
 
 ## 安装（开发者模式）
 

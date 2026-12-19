@@ -231,12 +231,15 @@ const FilterRuntime = (() => {
   async function setSelection(dim, value, checked) {
     const patch = FilterModel.applySelection(Settings.get(), { dim, value, checked });
     if (!patch || Object.keys(patch).length === 0) return;
+    // 用户显式修改过滤条件时结束临时撤销，让本次修改立即可见并持久化。
+    suspended = false;
     await Settings.patch(patch);
   }
 
   async function toggleQuick(dim, value) {
     const patch = FilterModel.applyQuick(Settings.get(), dim, value);
     if (!patch || Object.keys(patch).length === 0) return;
+    suspended = false;
     await Settings.patch(patch);
   }
 

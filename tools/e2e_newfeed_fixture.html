@@ -418,6 +418,60 @@ E2EHarness.run(async (t) => {
   document.getElementById('rgf-badge').click();
   await t.waitFor(() => !visible('item-starred') && !visible('item-grouped'));
 
+  // ---- 场景 7b：临时撤销中修改过滤条件应立即恢复过滤 ----
+  document.getElementById('rgf-badge').click();
+  await t.waitFor(() => visible('item-starred') && visible('item-grouped')
+    && /已临时撤销过滤/.test(badgeText() || ''));
+
+  // 快捷按钮路径：在临时撤销中隐藏 MERGED_PULL_REQUEST，应结束临时撤销并立即可见地隐藏
+  const mergedQuick = document.querySelector('#item-merged .rgf-quick-btn button[data-rgf-dim="type"]');
+  mergedQuick.click();
+  await t.waitFor(async () => (await stored('rgf.cardTypes'))?.MERGED_PULL_REQUEST === false
+    && !visible('item-starred') && !visible('item-grouped') && !visible('item-merged')
+    && visible('item-pr')
+    && mergedQuick.textContent === '恢复此类动态' && mergedQuick.getAttribute('aria-pressed') === 'true'
+    && block.querySelector('input[data-event-key="MERGED_PULL_REQUEST"]')?.checked === false
+    && block.querySelector('[data-rgf-summary]')?.textContent === '本地已隐藏 3 条动态 · 未识别 2 条'
+    && badgeText() === '已隐藏 3 条动态，点击临时撤销');
+  t.check('临时撤销：快捷修改过滤条件立即生效', [visible('item-starred'), visible('item-grouped'), visible('item-merged'), visible('item-pr')], [false, false, false, true]);
+  t.check('临时撤销：快捷操作结束临时撤销', [
+    /本地已隐藏 3 条动态/.test(block.querySelector('[data-rgf-summary]')?.textContent || ''),
+    /已隐藏 3 条动态/.test(badgeText() || ''),
+  ], [true, true]);
+  t.check('临时撤销：快捷修改后按钮与面板镜像', [
+    mergedQuick.textContent,
+    mergedQuick.getAttribute('aria-pressed'),
+    block.querySelector('input[data-event-key="MERGED_PULL_REQUEST"]').checked,
+  ], ['恢复此类动态', 'true', false]);
+
+  // 面板路径恢复 MERGED，保持 STAR 仍隐藏
+  const mergedPanelInput = block.querySelector('input[data-event-key="MERGED_PULL_REQUEST"]');
+  mergedPanelInput.checked = true;
+  mergedPanelInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await t.waitFor(() => visible('item-merged') && !visible('item-starred') && !visible('item-grouped')
+    && mergedQuick.textContent === '隐藏此类动态' && mergedPanelInput.checked === true);
+  t.check('临时撤销：面板操作后回到正常过滤', [
+    visible('item-merged'), visible('item-starred'), mergedQuick.textContent,
+  ], [true, false, '隐藏此类动态']);
+
+  // 面板路径：再次临时撤销，在面板中关闭 MERGED，也应结束临时撤销
+  document.getElementById('rgf-badge').click();
+  await t.waitFor(() => visible('item-merged') && visible('item-starred') && /已临时撤销过滤/.test(badgeText() || ''));
+  mergedPanelInput.checked = false;
+  mergedPanelInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await t.waitFor(() => !visible('item-merged') && !visible('item-starred') && !visible('item-grouped')
+    && mergedQuick.textContent === '恢复此类动态' && mergedPanelInput.checked === false
+    && badgeText() === '已隐藏 3 条动态，点击临时撤销');
+  t.check('临时撤销：面板修改过滤条件立即恢复过滤', [visible('item-merged'), visible('item-starred')], [false, false]);
+
+  // 快捷按钮路径恢复 MERGED，回到场景 8 预期的 STAR 隐藏状态
+  mergedQuick.click();
+  await t.waitFor(() => visible('item-merged') && !visible('item-starred') && !visible('item-grouped')
+    && mergedQuick.textContent === '隐藏此类动态' && mergedPanelInput.checked === true);
+  t.check('临时撤销：恢复后仍保持原生临时撤销外状态', [
+    visible('item-merged'), visible('item-starred'), /已隐藏 2 条动态/.test(badgeText() || ''),
+  ], [true, false, true]);
+
   // ---- 场景 8：无限滚动 ----
   t.appendCard({
     id: 'item-infinite', hydro: 'STARRED_REPOSITORY', actor: 'bob', repo: 'other/junk', verb: 'starred',
