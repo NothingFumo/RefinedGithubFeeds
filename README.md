@@ -6,13 +6,16 @@
 
 ## 功能
 
-- **13 类事件类型**：Star / Fork / 关注 / 创建仓库 / PR 合并 / 新 PR / Issue / Release / 私有转公开 / 公告（Announcements）/ 加入 Star List / 算法推荐 / 趋势榜，按社交动态、仓库活动、发现内容三组展示
-- **事件大类**：社交动态 / 仓库活动 / 发现内容三个展示分组可整组隐藏，与类型开关、角色范围叠加
+- **14 个事件类型开关**：Star / Fork / 关注 / 创建仓库 / PR 合并 / 新 PR / Issue / Release / 私有转公开 / 公告（Announcements）/ 加入 Star List / 推荐给你 / 你关注的人在看的 / 趋势榜。推荐类按 `resource_relationship` 拆成两个独立细类；其余已识别 `card_type` 为单键，按社交动态、仓库活动、发现内容三组展示
+- **推荐细分与旧键兼容**：`FOLLOWED` 归「你关注的人在看的」，`STARRED`/`CONTRIBUTED`/缺失归「推荐给你」；旧 `cardTypes.REPOSITORY_RECOMMENDATION=false` 仅兼容读取为两个细分都关闭
+- **事件大类**：社交动态 / 仓库活动 / 发现内容三个展示分组可整组隐藏，是独立过滤维度，不改写各类型开关，可与类型、角色范围叠加
 - **角色范围**：单选切换全部角色 / 自己 / 组织 / 其他用户；另有「只看我仓库」独立开关
-- **发起者与仓库屏蔽**：面板列出本页识别到的发起者与仓库，取消勾选即隐藏对应动态；已屏蔽项始终保留，便于随时恢复
-- **右上角快捷按钮**：条目悬停显示「隐藏/恢复此类动态」「隐藏/恢复 @发起者」「隐藏/恢复此仓库」，与 Filter 面板共用同一份设置，双向实时同步（按钮文案、`aria-pressed`、面板复选框、面板摘要行立即对应）
-- **面板摘要**：实时显示本页本地隐藏计数，并反映临时撤销状态
-- **原生分组完全不接管**：Announcements、Releases、Sponsors、Stars、Repositories、Repository activity、Follows、Recommendations、StarredRelationships 的复选框仍由 GitHub 控制；扩展不改写复选框、不拦截 Save/Reset；Sponsors 与 StarredRelationships 仍为透传
+- **发起者与仓库屏蔽**：面板最多列出本页最新识别的 24 个发起者/仓库（列表内滚动），已屏蔽项始终保留，便于随时恢复；取消勾选即隐藏对应动态
+- **右上角快捷按钮**：仅顶层条目悬停显示「隐藏/恢复此类动态」「隐藏/恢复 @发起者」「隐藏/恢复此仓库」，与 Filter 面板共用同一份设置，双向实时同步（按钮文案、`aria-pressed`、面板复选框、面板摘要行立即对应）；子卡不单独挂按钮
+- **顶层条目口径**：隐藏计数只按顶层条目统计，分组卡与子卡合计 1 条，发布预览体不额外计数；嵌套分组卡由顶层条目统一裁决
+- **未识别诊断**：未识别 `card_type` 归集为 `OTHER`，不提供类型快捷按钮、不默认隐藏；面板摘要行显示 `未识别 N 条`，控制台输出具体 `card_type` 清单（仅本地）
+- **面板摘要**：实时显示本页本地隐藏计数，并反映临时撤销状态与未识别诊断
+- **原生分组完全不接管**：Announcements、Releases、Sponsors、Stars、Repositories、Repository activity、Follows、Recommendations、StarredRelationships 的复选框仍由 GitHub 控制；扩展不改写复选框、不拦截 Save/Reset，Reset to default 不改写扩展设置；Sponsors 与 StarredRelationships 仍为透传
 - **完全仿原生面板**：开关行复用原生 `SelectMenu-item` 标记（octicon + 标题 + 描述 + data-selected）
 - **翻译安全**：优先 `data-hydro-view` 的 `card_type` 与结构化信号（标题角标、Star List 链接、头像 hovercard）；英文文案只作最后回退
 - **角标**：显示本页本地隐藏计数，点击临时撤销过滤（刷新恢复）
@@ -39,4 +42,4 @@ chrome --headless=new --disable-gpu --virtual-time-budget=15000 \
   --dump-dom "file:///<仓库根>/tools/e2e_newfeed_fixture.html" | grep -A 220 rgf-e2e-result
 ```
 
-夹具覆盖新版 `/feed` 的 hydro 主锚点、组织头像回退、分组发布体继承、无 hydro 的图标/链接回退、事件大类/发起者/仓库屏蔽、快捷按钮与面板双向实时联动，以及原生面板不被接管的断言。
+夹具覆盖新版 `/feed` 的 hydro 主锚点与 `resource_relationship` 推荐细分、组织头像回退、分组发布体继承、嵌套分组卡顶层裁决、无 hydro 的图标/链接回退、事件大类/发起者/仓库屏蔽、未识别诊断、快捷按钮与面板双向实时联动，以及原生 Save/Reset 不被接管的断言。
