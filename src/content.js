@@ -261,13 +261,6 @@ function attachQuickButtons(el, item) {
       btn.type = 'button';
       btn.dataset.rgfDim = action.dim;
       btn.dataset.rgfValue = action.value;
-      btn.addEventListener('click', (event) => {
-        event.stopPropagation();
-        event.preventDefault();
-        toggleQuickDim(action.dim, action.value).catch((error) => {
-          console.error('[RefinedGithubFeeds] quick toggle failed', error);
-        });
-      });
       wrap.appendChild(btn);
     }
     el.prepend(wrap);
@@ -287,24 +280,50 @@ function attachQuickButtons(el, item) {
 }
 
 // ---- 初始化与监听 ----
-async function init() {
-  await Settings.read();
-  state = Settings.get();
-  Settings.subscribe((next) => {
-    state = next;
-    applyFilter();
-  });
-  applyFilter();
-}
-
-getBadge().addEventListener('click', async () => {
+// 交互监听挂在 window 捕获阶段：GitHub 的 Turbo/React 形态变更可能克隆按钮 DOM 与角标，
+// 直接绑在节点上的监听会随克隆丢失；委托只依赖事件路径、id 与 data-* 属性。
+async function handleBadgeClick() {
   if (state && state.enabled === false) {
     await Settings.patch({ enabled: true });
     return;
   }
   suspended = !suspended;
   applyFilter();
-});
+}
+
+function handleUiClick(event) {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+
+  const quickBtn = target.closest('.' + BTN_CLASS + ' button[data-rgf-dim]');
+  if (quickBtn) {
+    event.stopPropagation();
+    event.preventDefault();
+    toggleQuickDim(quickBtn.dataset.rgfDim, quickBtn.dataset.rgfValue).catch((error) => {
+      console.error('[RefinedGithubFeeds] quick toggle failed', error);
+    });
+    return;
+  }
+
+  if (target.closest('#' + BADGE_ID)) {
+    event.stopPropagation();
+    event.preventDefault();
+    handleBadgeClick().catch((error) => {
+      console.error('[RefinedGithubFeeds] badge toggle failed', error);
+    });
+  }
+}
+window.addEventListener('click', handleUiClick, true);
+
+async function init() {
+  await Settings.read();
+  state = Settings.get();
+  // subscribe 会立即回调当前缓存，触发首次 applyFilter。
+  Settings.subscribe((next) => {
+    state = next;
+    applyFilter();
+  });
+}
 
 // 去抖：GitHub 渲染与自身 DOM 写入会触发高频 mutation，合并为一次重过滤。
 let filterTimer = null;

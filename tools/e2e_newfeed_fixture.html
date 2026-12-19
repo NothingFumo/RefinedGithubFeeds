@@ -263,12 +263,7 @@ PULL_REQUEST / ISSUE / ANNOUNCEMENT、未识别类型诊断、原生面板不被
     frame.appendChild(article);
   }
 
-  const pagination = document.createElement('form');
-  pagination.className = 'ajax-pagination-form';
-  pagination.innerHTML = '<button type="submit">More</button>';
-  frame.appendChild(pagination);
-
-  window.__fixture = { feed, frame, details, filter, host, nativeGroups, makeCard, consoleLogs };
+  window.__fixture = { frame, details, host, makeCard, consoleLogs };
 })();
 </script>
 
@@ -362,6 +357,16 @@ PULL_REQUEST / ISSUE / ANNOUNCEMENT、未识别类型诊断、原生面板不被
   check('面板：嵌套子卡仓库不入列表', !!block.querySelector('input[data-repo="other/group-two"]'), false);
   check('面板：摘要初始文案含未识别', block.querySelector('[data-rgf-summary]')?.textContent, '暂无隐藏动态 · 未识别 2 条');
   check('诊断：控制台列出未识别 card_type', fixture.consoleLogs.some((line) => line.includes('未识别事件类型 2 条') && line.includes('SPONSORED_REPOSITORY×1') && line.includes('(none)×1')), true);
+  const badgeEl = document.getElementById('rgf-badge');
+  badgeEl.replaceWith(badgeEl.cloneNode(true));
+  await sleep(150);
+  document.getElementById('rgf-badge').click();
+  await until(() => /已临时撤销过滤/.test(badgeText()));
+  check('角标：DOM 克隆后点击仍能临时撤销', badgeText(), '已临时撤销过滤 · 隐藏计数 0（点击恢复）');
+  document.getElementById('rgf-badge').click();
+  await until(() => badgeText() === '暂无隐藏动态');
+  check('角标：克隆后再次点击恢复过滤', badgeText(), '暂无隐藏动态');
+
   const rect = block.getBoundingClientRect();
   const hostRect = fixture.host.getBoundingClientRect();
   check('面板：区块在宿主内', rect.left >= hostRect.left - 1 && rect.right <= hostRect.right + 1, true);
@@ -465,6 +470,21 @@ PULL_REQUEST / ISSUE / ANNOUNCEMENT、未识别类型诊断、原生面板不被
   followedInput.dispatchEvent(new Event('change', { bubbles: true }));
   await until(() => allItems.every(visible));
   check('推荐细分：恢复后全部显示', allItems.every(visible), true);
+
+  // ---- 场景 3c：DOM 克隆/形态变更后快捷按钮仍生效 ----
+  const followWrap = document.querySelector('#item-follow-dg > .rgf-quick-btn');
+  const clonedFollowWrap = followWrap.cloneNode(true);
+  followWrap.replaceWith(clonedFollowWrap);
+  await sleep(250);
+  clonedFollowWrap.querySelector('button[data-rgf-dim="type"]').click();
+  await until(() => !visible('item-follow-dg'));
+  check('克隆：DOM 克隆后的快捷按钮仍能隐藏', visible('item-follow-dg'), false);
+  check('克隆：面板类型开关实时镜像', block.querySelector('input[data-event-key="FOLLOW"]').checked, false);
+  const followRestore = block.querySelector('input[data-event-key="FOLLOW"]');
+  followRestore.checked = true;
+  followRestore.dispatchEvent(new Event('change', { bubbles: true }));
+  await until(() => visible('item-follow-dg'));
+  check('克隆：面板恢复后条目显示', visible('item-follow-dg'), true);
 
   // ---- 场景 4：角色范围 ----
   await chrome.storage.sync.set({ 'rgf.scope': { roleMode: 'orgs' } });
