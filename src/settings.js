@@ -2,15 +2,6 @@
 // 一个 interface：read / get / patch / subscribe。键名、默认值、合并与单飞写入都在这里。
 'use strict';
 
-const SETTINGS_DEFAULTS = {
-  enabled: true,
-  scope: { roleMode: 'all', onlyMyRepos: false },
-  sections: {},
-  cardTypes: {},
-  blockedActors: [],
-  blockedRepos: [],
-};
-
 const SETTINGS_STORAGE_KEYS = {
   enabled: 'rgf.enabled',
   scope: 'rgf.scope',
@@ -71,7 +62,7 @@ function normalizeSettings(raw) {
   return {
     enabled: source[SETTINGS_STORAGE_KEYS.enabled] !== false,
     scope: {
-      roleMode: ROLE_MODES.includes(scope.roleMode) ? scope.roleMode : SETTINGS_DEFAULTS.scope.roleMode,
+      roleMode: ROLE_MODES.includes(scope.roleMode) ? scope.roleMode : 'all',
       onlyMyRepos: !!scope.onlyMyRepos,
     },
     sections,

@@ -130,10 +130,10 @@ function buildSectionSection(section, state) {
 
   const list = makeList();
   for (const name of CARD_SECTION_ORDER) {
-    const def = sectionDef(name) || { icon: 'repo', desc: '' };
+    const def = sectionDef(name);
     const input = document.createElement('input');
     input.type = 'checkbox';
-    input.checked = (state.sections || {})[name] !== false;
+    input.checked = state.sections[name] !== false;
     input.dataset.section = name;
     input.addEventListener('change', async () => {
       await Settings.patch({ sections: { [name]: input.checked } });
@@ -193,9 +193,7 @@ function facetLabel(kind, value) {
 }
 
 function facetsForKind(kind) {
-  const facets = typeof FeedFacets !== 'undefined' ? FeedFacets : null;
-  if (!facets) return [];
-  return (kind === 'actor' ? facets.actors : facets.repos) || [];
+  return kind === 'actor' ? FeedFacets.actors : FeedFacets.repos;
 }
 
 function desiredFacetValues(kind, state) {
@@ -295,16 +293,14 @@ function buildFacetSection(section, title, note, kind) {
 }
 
 function panelSummaryText() {
-  const facets = typeof FeedFacets !== 'undefined' ? FeedFacets : null;
-  if (!facets) return '暂无隐藏动态';
-  if (!facets.enabled) return '扩展已停用 · 全部条目显示';
-  const base = facets.suspended
-    ? `已临时撤销过滤 · 将隐藏 ${facets.hiddenCount} 条`
-    : facets.hiddenCount > 0
-      ? `本地已隐藏 ${facets.hiddenCount} 条动态`
+  if (!FeedFacets.enabled) return '扩展已停用 · 全部条目显示';
+  const base = FeedFacets.suspended
+    ? `已临时撤销过滤 · 将隐藏 ${FeedFacets.hiddenCount} 条`
+    : FeedFacets.hiddenCount > 0
+      ? `本地已隐藏 ${FeedFacets.hiddenCount} 条动态`
       : '暂无隐藏动态';
-  const unknownTotal = (facets.unrecognized || [])
-    .reduce((sum, entry) => sum + (entry.count || 0), 0);
+  const unknownTotal = FeedFacets.unrecognized
+    .reduce((sum, entry) => sum + entry.count, 0);
   return unknownTotal > 0 ? `${base} · 未识别 ${unknownTotal} 条` : base;
 }
 
@@ -387,7 +383,7 @@ function syncPanelState(state) {
     updateRow(myRepoInput);
   }
   for (const input of block.querySelectorAll('input[data-section]')) {
-    input.checked = (state.sections || {})[input.dataset.section] !== false;
+    input.checked = state.sections[input.dataset.section] !== false;
     updateRow(input);
   }
   for (const input of block.querySelectorAll('input[data-event-key]')) {

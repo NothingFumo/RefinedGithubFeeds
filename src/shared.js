@@ -133,9 +133,7 @@ function extractItem(el, me) {
     actorRole,
     repo,
     eventKey,
-    resourceRelationship,
     cardSubPosition,
-    text,
     inMyRepos,
   };
 }
@@ -147,7 +145,7 @@ function decide(item, state) {
   if (item.eventKey && cardTypes[item.eventKey] === false) return true;
 
   if (item.eventKey) {
-    const section = typeof sectionForType === 'function' ? sectionForType(item.eventKey) : null;
+    const section = sectionForType(item.eventKey);
     const sections = settings.sections || {};
     if (section && sections[section] === false) return true;
   }

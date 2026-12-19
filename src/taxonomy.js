@@ -1,5 +1,5 @@
 // RefinedGithubFeeds - 事件类型目录（Taxonomy）
-// 单一事实源：原生分组、卡片类型、展示分组、图标与描述都在这里声明。
+// 单一事实源：原生分组映射、卡片类型、展示分组、图标与描述都在这里声明。
 // 其他模块只读取，不再各自维护 card_type 映射。
 'use strict';
 
@@ -7,72 +7,20 @@
 // mode = 'local'：扩展有对应细粒度类型；mode = 'pass-through'：完全交给 GitHub。
 // kind = 'group'：普通分组；kind = 'toggle'：布尔开关（StarredRelationships）。
 const NATIVE_GROUP_DEFS = [
-  {
-    name: 'Announcements',
-    label: 'Announcements',
-    kind: 'group',
-    mode: 'local',
-    types: ['ANNOUNCEMENT'],
-    icon: 'megaphone',
-    desc: '来自仓库的特殊讨论帖',
-  },
-  {
-    name: 'Releases',
-    label: 'Releases',
-    kind: 'group',
-    mode: 'local',
-    types: ['RELEASE'],
-    icon: 'tag',
-    desc: '来自仓库的更新帖',
-  },
-  {
-    name: 'Sponsors',
-    label: 'Sponsors',
-    kind: 'group',
-    mode: 'pass-through',
-    types: [],
-    icon: 'heart',
-    desc: '正在被赞助的相关项目或人物',
-  },
-  {
-    name: 'Stars',
-    label: 'Stars',
-    kind: 'group',
-    mode: 'local',
-    types: ['STARRED_REPOSITORY'],
-    icon: 'star',
-    desc: '人们正在 star 的仓库',
-  },
+  { name: 'Announcements', kind: 'group', mode: 'local', types: ['ANNOUNCEMENT'] },
+  { name: 'Releases', kind: 'group', mode: 'local', types: ['RELEASE'] },
+  { name: 'Sponsors', kind: 'group', mode: 'pass-through', types: [] },
+  { name: 'Stars', kind: 'group', mode: 'local', types: ['STARRED_REPOSITORY'] },
   {
     name: 'Repositories',
-    label: 'Repositories',
     kind: 'group',
     mode: 'local',
     types: ['FORKED_REPOSITORY', 'PRIVATE_TO_PUBLIC_REPOSITORY', 'CREATED_REPOSITORY'],
-    icon: 'repo',
-    desc: '人们创建或 fork 的仓库',
   },
-  {
-    name: 'RepositoryActivity',
-    label: 'Repository activity',
-    kind: 'group',
-    mode: 'local',
-    types: ['MERGED_PULL_REQUEST', 'PULL_REQUEST', 'ISSUE'],
-    icon: 'repo',
-    desc: '来自仓库的 Issue 与拉取请求',
-  },
-  {
-    name: 'Follows',
-    label: 'Follows',
-    kind: 'group',
-    mode: 'local',
-    types: ['FOLLOW'],
-    icon: 'personAdd',
-    desc: '人们正在关注谁',
-  },
+  { name: 'RepositoryActivity', kind: 'group', mode: 'local', types: ['MERGED_PULL_REQUEST', 'PULL_REQUEST', 'ISSUE'] },
+  { name: 'Follows', kind: 'group', mode: 'local', types: ['FOLLOW'] },
   {
     name: 'Recommendations',
-    label: 'Recommendations',
     kind: 'group',
     mode: 'local',
     types: [
@@ -81,18 +29,8 @@ const NATIVE_GROUP_DEFS = [
       'REPOSITORY_RECOMMENDATION:FOLLOWED',
       'TRENDING_REPOSITORY',
     ],
-    icon: 'markGithub',
-    desc: '你可能喜欢的仓库与人物',
   },
-  {
-    name: 'StarredRelationships',
-    label: 'Include events from starred repositories',
-    kind: 'toggle',
-    mode: 'pass-through',
-    types: [],
-    icon: 'repo',
-    desc: '包含来自已 star 仓库的事件',
-  },
+  { name: 'StarredRelationships', kind: 'toggle', mode: 'pass-through', types: [] },
 ];
 
 // 注入区块的展示顺序与分组。
@@ -230,7 +168,6 @@ const CARD_TYPES = [
 
 // GitHub 原生 Feed 过滤面板 octicon 路径（16x16 viewBox）。
 const OCTICON_PATHS = {
-  heart: 'm8 14.25.345.666a.75.75 0 0 1-.69 0l-.008-.004-.018-.01a7.152 7.152 0 0 1-.31-.17 22.055 22.055 0 0 1-3.434-2.414C2.045 10.731 0 8.35 0 5.5 0 2.836 2.086 1 4.25 1 5.797 1 7.153 1.802 8 3.02 8.847 1.802 10.203 1 11.75 1 13.914 1 16 2.836 16 5.5c0 2.85-2.045 5.231-3.885 6.818a22.066 22.066 0 0 1-3.744 2.584l-.018.01-.006.003h-.002ZM4.25 2.5c-1.336 0-2.75 1.164-2.75 3 0 2.15 1.58 4.144 3.365 5.682A20.58 20.58 0 0 0 8 13.393a20.58 20.58 0 0 0 3.135-2.211C12.92 9.644 14.5 7.65 14.5 5.5c0-1.836-1.414-3-2.75-3-1.373 0-2.609.986-3.029 2.456a.749.749 0 0 1-1.442 0C6.859 3.486 5.623 2.5 4.25 2.5Z',
   markGithub: 'M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656',
   megaphone: 'M3.25 9a.75.75 0 0 1 .75.75c0 2.142.456 3.828.733 4.653a.122.122 0 0 0 .05.064.212.212 0 0 0 .117.033h1.31c.085 0 .18-.042.258-.152a.45.45 0 0 0 .075-.366A16.743 16.743 0 0 1 6 9.75a.75.75 0 0 1 1.5 0c0 1.588.25 2.926.494 3.85.293 1.113-.504 2.4-1.783 2.4H4.9c-.686 0-1.35-.41-1.589-1.12A16.4 16.4 0 0 1 2.5 9.75.75.75 0 0 1 3.25 9Z',
   personAdd: 'M7.9 8.548h-.001a5.528 5.528 0 0 1 3.1 4.659.75.75 0 1 1-1.498.086A4.01 4.01 0 0 0 5.5 9.5a4.01 4.01 0 0 0-4.001 3.793.75.75 0 1 1-1.498-.085 5.527 5.527 0 0 1 3.1-4.66 3.5 3.5 0 1 1 4.799 0ZM13.25 0a.75.75 0 0 1 .75.75V2h1.25a.75.75 0 0 1 0 1.5H14v1.25a.75.75 0 0 1-1.5 0V3.5h-1.25a.75.75 0 0 1 0-1.5h1.25V.75a.75.75 0 0 1 .75-.75ZM5.5 4a2 2 0 1 0-.001 3.999A2 2 0 0 0 5.5 4Z',
@@ -266,11 +203,6 @@ function resolveEventKey(cardType, relationship) {
 function isLocalGroup(name) {
   const group = groupDef(name);
   return !!group && group.mode === 'local';
-}
-
-function typesForGroup(name) {
-  const group = groupDef(name);
-  return group ? group.types : [];
 }
 
 function groupForType(type) {
