@@ -2,6 +2,8 @@
 
 ## Context
 
+> 表面职责部分由 [ADR-0009](0009-local-filter-toolbar-drawer.md) 更新：`FeedSurface` 现在提供工具条宿主与抽屉使用的原生标记，不再定位原生 Filter 注入宿主。
+
 多维度本地过滤上线后，同一维度语义散落在 `settings`、`shared`、`content`、`panel`、`taxonomy` 五处：新增维度需要同时改存储归一化、裁决、快捷按钮、面板构建与同步。`content` 与 `panel` 通过可变全局 `FeedFacets` 和 `typeof syncPanel*` 互探，各自订阅设置并各自观察 DOM。条目选择器与原生面板标记留在 `shared` / `panel`，与 ADR-0005 的页面结构集中原则不符。测试则通过 `vm` 抓取内部符号，夹具依赖全局桩对象与固定 `sleep`。
 
 ## Decision

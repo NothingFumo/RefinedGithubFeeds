@@ -1,5 +1,7 @@
 # 分类以 card_type 为主键，推荐类按关系来源细分
 
+> 部分被 [ADR-0008](0008-structured-event-classification-search.md) 取代：事件类型不再以单一 `card_type` 为有效本地键，已改为结构化事件动作 + 关系角色的细类；推荐类关系来源与未识别诊断等边界继续保留。
+
 GitHub `/feed` 的 `data-hydro-view.payload.feed_card` 以 `card_type` 标识事件类型；扩展保留三个展示分组，并只对 `REPOSITORY_RECOMMENDATION` 按 `resource_relationship` 拆成两个独立细类：`FOLLOWED` 归“你关注的人在看的”，`STARRED`/`CONTRIBUTED` 或缺失归“推荐给你”。
 
 ## Context
