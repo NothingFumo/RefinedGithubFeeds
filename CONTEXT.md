@@ -17,12 +17,32 @@ _Avoid_: 卡片、post、feed item（口语可用）
 _Avoid_: 作者、user（与 GitHub 的 User 概念混淆）
 
 **事件类型（Event Type）**:
-条目的卡片类型标识（card_type），如 `STARRED_REPOSITORY`、`MERGED_PULL_REQUEST`、`FOLLOW`。
-_Avoid_: 动作、activity type
+条目的卡片类型标识（card_type），如 `STARRED_REPOSITORY`、`MERGED_PULL_REQUEST`、`FOLLOW`；推荐类事件按关系来源再分细类。
+_Avoid_: 动作、activity type、消息类型
+
+**关系来源（Resource Relationship）**:
+条目与当前用户或关注网络的来源关系，如已 star 仓库（STARRED）、关注的人（FOLLOWED）、贡献过的仓库（CONTRIBUTED）；用于细分推荐类事件类型。
+_Avoid_: 推荐原因、算法来源、gatherer
+
+**分组卡（Grouped Card）**:
+聚合多个同类动作的顶层条目（例如同时 star 多个仓库），内部包含一个或多个子卡；显隐与分类裁决以顶层条目为准。
+_Avoid_: 聚合卡、group
+
+**子卡（Subcard）**:
+分组卡内嵌的条目，或分组发布体的预览体；不单独作为筛选对象，继承顶层条目的裁决。
+_Avoid_: 嵌套条目、sub-item
+
+**未识别事件类型（Unrecognized Event Type）**:
+不在事件类型目录中的 card_type 条目；只做归集与本地诊断，不伪造细类、不默认隐藏。
+_Avoid_: 其他类型、other
 
 **事件类型目录（Taxonomy）**:
-把每个事件类型归入一个原生分组与一个展示分组的单一目录；它同时是扩展过滤选项的覆盖契约。
+把每个事件类型（含推荐细类）归入一个原生分组与一个展示分组的单一目录；它同时是扩展过滤选项的覆盖契约。
 _Avoid_: 映射表、配置、meta
+
+**展示分组（Section）**:
+事件类型目录中的三个粗粒度分组：社交动态、仓库活动、发现内容；扩展可按组整组本地隐藏。
+_Avoid_: 类型组、分类、category
 
 **角色（Role）**:
 发起者与当前用户的关系类别：自己 / 组织 / 其他用户。
@@ -32,13 +52,29 @@ _Avoid_: 身份、身份类型
 GitHub 原生 Filter 面板中的事件维度，共 9 项（8 个分组 + 1 个开关）：Announcements、Releases、Sponsors、Stars、Repositories、Repository activity、Follows、Recommendations、StarredRelationships。
 _Avoid_: 事件类别、filter group
 
+**展示分组边界**:
+扩展的展示分组与原生分组相互独立：原生分组继续由 GitHub 服务端过滤，展示分组只用于组织扩展的本地事件类型开关。
+_Avoid_: 原生分组映射
+
 **透传分组（Pass-through Group）**:
-不在扩展内做本地过滤、完全由 GitHub 服务端处理的原生分组；扩展不改写其勾选状态。
+不在扩展内做本地过滤、完全由 GitHub 服务端处理的原生分组；当前为 Sponsors 与 StarredRelationships，扩展不改写其勾选状态。
 _Avoid_: 忽略分组、未支持分组
 
 **角色范围（Role Scope）**:
 扩展新增的过滤维度，单选切换只看哪类发起者的动态，与原生分组过滤叠加；无发起者的条目不受角色范围影响。
 _Avoid_: 发起者过滤、actor filter
+
+**屏蔽发起者（Blocked Actor）**:
+扩展新增的过滤维度：登录名出现在屏蔽列表中的发起者，其条目在本地隐藏；比较不区分大小写。
+_Avoid_: 黑名单用户、mute list
+
+**屏蔽仓库（Blocked Repo）**:
+扩展新增的过滤维度：`owner/name` 出现在屏蔽列表中的仓库，其条目在本地隐藏；比较不区分大小写。
+_Avoid_: 黑名单仓库、repo mute
+
+**快捷按钮（Quick Actions）**:
+条目悬停时右上角出现的维度操作按钮（类型、发起者、仓库），与筛选面板共用同一份设置并双向实时同步。
+_Avoid_: 快捷菜单、hover 按钮
 
 **本地隐藏（Local Hide）**:
 过滤命中的处置：只从视口移除条目，不改变 GitHub 服务端偏好；原生分组勾选仍由 GitHub 保存。
@@ -49,7 +85,7 @@ _Avoid_: 服务端过滤、真删除
 _Avoid_: 删除、block
 
 **隐藏计数（Hidden Count）**:
-当前页面被本地隐藏的条目数量，显示为角标，可点击临时撤销。
+当前页面被本地隐藏的条目数量，显示为角标，可点击临时撤销；筛选面板摘要行同时显示该值。
 _Avoid_: 统计、badge number
 
 **临时撤销（Temporary Reveal）**:
@@ -61,5 +97,5 @@ GitHub 动态流标题旁的原生 Filter 弹层，含事件分组与 Save/Reset
 _Avoid_: 设置菜单、preferences dialog
 
 **注入区块（Injected Block）**:
-扩展追加进筛选面板底部的增强区块，含角色范围与三组事件类型开关，完全复用原生标记；不包含原生分组。
+扩展追加进筛选面板底部的增强区块，含摘要、角色范围、事件大类、三组事件类型以及发起者/仓库屏蔽开关，完全复用原生标记；不包含原生分组。
 _Avoid_: 自定义面板、extra section
