@@ -23,9 +23,11 @@
       ],
       "js": [
         "src/taxonomy.js",
+        "src/filter-model.js",
         "src/shared.js",
         "src/settings.js",
         "src/feed-surface.js",
+        "src/filter-runtime.js",
         "src/content.js",
         "src/panel.js"
       ],
