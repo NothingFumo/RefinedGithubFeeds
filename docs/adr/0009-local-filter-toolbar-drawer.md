@@ -2,6 +2,8 @@
 
 扩展的本地过滤不再注入 GitHub 原生 Filter 面板，而是以 feed 顶部本地过滤工具条为常驻入口，配合独立过滤抽屉与分类命令面板；原生 Filter 完全归还 GitHub。
 
+> 摘要、语义描述器与抽屉 DOM 标记所有权由 [ADR-0010](0010-filter-runtime-and-view-contracts.md) 修订：`FilterModel.activeConditions` 现为内部函数，所有视图文案统一由 `FilterModel.summary` 提供；抽屉原生行标记由 `panel` 视图层独占。
+
 ## Context
 
 - 旧实现把本地过滤维度注入原生 Filter 弹层底部：本地过滤即时生效，原生分组要 Save/Reset 才生效，两套状态语义混在同一弹层里；用户必须先打开原生 Filter 并滚到底部才能配置本地条件。

@@ -1,5 +1,7 @@
 # 过滤维度、运行时与页面结构收敛为深层 module
 
+> 接口边界由 [ADR-0010](0010-filter-runtime-and-view-contracts.md) 进一步收敛：`FeedSurface` 只读页面信号，抽屉 DOM 标记归 `panel`；`FilterModel` 提供统一 `summary` 与语义描述器；`FilterRuntime` 通过 `create(options)` 注入 adapter；`Shared.decide` 移除。
+
 ## Context
 
 > 表面职责部分由 [ADR-0009](0009-local-filter-toolbar-drawer.md) 更新：`FeedSurface` 现在提供工具条宿主与抽屉使用的原生标记，不再定位原生 Filter 注入宿主。

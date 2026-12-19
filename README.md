@@ -64,7 +64,7 @@
 # 图标再生成（需 Python 3）
 python tools/make_icons.py
 
-# 裁决/模型/设置单元测试（Node >= 18）
+# 裁决/模型/设置/运行时单元测试（Node >= 18）
 node tools/test_engine.js
 
 # 端到端夹具：无头浏览器直接加载，结果写入 #rgf-e2e-result
