@@ -94,9 +94,5 @@ const Shared = (() => {
     };
   }
 
-  function decide(item, state) {
-    return FilterModel.decide(item, state);
-  }
-
-  return { classifyCard, buildItem, decide };
+  return { classifyCard, buildItem };
 })();

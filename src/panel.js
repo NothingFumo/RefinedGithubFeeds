@@ -1,6 +1,6 @@
 // RefinedGithubFeeds - 本地过滤交互视图 adapter
 // feed 顶部工具条 + 独立过滤抽屉 + 分类命令面板 + 条件溢出弹层。
-// 维度描述与分类检索来自 FilterModel，状态快照来自 FilterRuntime，原生标记来自 FeedSurface。
+// 维度描述、摘要与检索来自 FilterModel；状态快照来自 FilterRuntime；这里独占 DOM 标记契约。
 'use strict';
 
 (() => {
@@ -29,43 +29,144 @@
     return el;
   }
 
-  function unknownTotal(snapshot) {
-    return (snapshot.unrecognized || []).reduce((sum, entry) => sum + entry.count, 0);
-  }
-
-  function retainedConditions(snapshot) {
-    const state = snapshot.state || FilterModel.normalize({});
-    return snapshot.enabled
-      ? FilterModel.activeConditions(state)
-      : FilterModel.activeConditions({ ...state, enabled: true });
-  }
-
-  function toolbarStatusText(snapshot) {
-    if (!snapshot.enabled) return '已停用';
-    if (snapshot.suspended) return `临时显示中 · 将隐藏 ${snapshot.hiddenCount} 条`;
-    if (snapshot.hiddenCount > 0) return `已隐藏 ${snapshot.hiddenCount} 条`;
-    return '暂无隐藏';
-  }
-
-  function toolbarMetaText(snapshot) {
-    const unknown = unknownTotal(snapshot);
-    if (!snapshot.enabled) {
-      const retained = retainedConditions(snapshot).length;
-      return retained > 0 ? `已保存 ${retained} 项条件` : '';
+  // ---- 原生筛选抽屉的 DOM 标记契约（完全仿原生行；不挂 data-action，避免被 Catalyst 接管） ----
+  function createPanelHeader(title, note) {
+    const head = document.createElement('div');
+    head.className = 'tmp-px-3 mt-2';
+    const h5 = document.createElement('h5');
+    h5.className = 'd-flex flex-items-center';
+    h5.textContent = title;
+    head.appendChild(h5);
+    if (note) {
+      const p = document.createElement('p');
+      p.className = 'small color-fg-muted mt-1';
+      p.textContent = note;
+      head.appendChild(p);
     }
-    return unknown > 0 ? `未识别 ${unknown} 条` : '';
+    return head;
   }
 
-  function drawerSummaryText(snapshot) {
-    if (!snapshot.enabled) {
-      const retained = retainedConditions(snapshot).length;
-      return retained > 0 ? `本地过滤已停用 · 已保存 ${retained} 项条件` : '本地过滤已停用';
+  function createMenuList() {
+    const list = document.createElement('div');
+    list.className = 'SelectMenu-list SelectMenu-list--borderless';
+    list.setAttribute('role', 'menu');
+    return list;
+  }
+
+  function createOcticon({ iconKey, iconPath, className }) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('data-component', 'Octicon');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('data-view-component', 'true');
+    svg.setAttribute('class', className || ('octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2'));
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', iconPath || '');
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function createNativeRow({ name, iconKey, iconPath, checked, label, desc, input }) {
+    const rowEl = document.createElement('label');
+    rowEl.className = 'd-flex pl-0 my-2 tmp-px-3 flex-column flex-items-start text-normal SelectMenu-item js-navigation-item';
+    rowEl.dataset.selected = checked ? 'true' : 'false';
+    rowEl.dataset.name = name;
+
+    const head = document.createElement('div');
+    head.className = 'd-flex flex-items-center';
+    const svg = createOcticon({
+      iconKey,
+      iconPath,
+      className: 'octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2',
+    });
+
+    const h5 = document.createElement('h5');
+    h5.className = 'd-flex flex-items-center';
+    h5.textContent = label;
+
+    head.append(input, svg, h5);
+    rowEl.appendChild(head);
+
+    if (desc) {
+      const descWrap = document.createElement('div');
+      descWrap.className = 'd-flex flex-column';
+      const span = document.createElement('span');
+      span.className = 'small color-fg-muted mt-1';
+      span.style.marginLeft = '21px';
+      span.textContent = desc;
+      descWrap.appendChild(span);
+      rowEl.appendChild(descWrap);
     }
-    if (snapshot.suspended) return `临时显示全部 · 将隐藏 ${snapshot.hiddenCount} 条`;
-    if (snapshot.hiddenCount > 0) return `已隐藏 ${snapshot.hiddenCount} 条动态`;
-    return '暂无隐藏动态';
+    return rowEl;
   }
 
+  function updateRowSelection(rowEl, checked) {
+    if (rowEl) rowEl.dataset.selected = checked ? 'true' : 'false';
+  }
+
+  // 可拆分事件类型的父标题：只作折叠/展开入口，不含复选框。
+  function createTypeGroup({ key, title, iconKey, iconPath, metaText, open }) {
+    const details = document.createElement('details');
+    details.className = 'rgf-type-group';
+    details.dataset.rgfTypeGroup = key;
+
+    const summary = document.createElement('summary');
+    summary.className = 'rgf-type-group-summary tmp-px-3';
+    const head = document.createElement('span');
+    head.className = 'rgf-type-group-head';
+    const icon = createOcticon({
+      iconKey,
+      iconPath,
+      className: 'octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2',
+    });
+    const titleEl = document.createElement('span');
+    titleEl.className = 'rgf-type-group-title';
+    titleEl.textContent = title;
+    const metaEl = document.createElement('span');
+    metaEl.className = 'small color-fg-muted rgf-type-group-meta';
+    metaEl.textContent = metaText || '';
+    head.append(icon, titleEl, metaEl);
+    summary.appendChild(head);
+    details.appendChild(summary);
+
+    const body = document.createElement('div');
+    body.className = 'rgf-type-group-body';
+    const list = createMenuList();
+    list.dataset.rgfSubgroup = key;
+    body.appendChild(list);
+    details.appendChild(body);
+    if (open) details.open = true;
+
+    return { details, summary, titleEl, metaEl, list };
+  }
+
+  // descriptors 只有语义;图标与 data-* 契约由视图层按维度映射。
+  function iconKeyForRow(row) {
+    const selection = row.selection || {};
+    if (selection.dim === 'roleMode') {
+      if (selection.value === 'self') return 'person';
+      if (selection.value === 'orgs') return 'organization';
+      return 'people';
+    }
+    if (selection.dim === 'onlyMyRepos' || selection.dim === 'repo') return 'repo';
+    if (selection.dim === 'section') {
+      return (Taxonomy.sectionDef(selection.value) || {}).icon || 'people';
+    }
+    if (selection.dim === 'cardType') {
+      return (Taxonomy.typeDef(selection.value) || {}).icon || 'repo';
+    }
+    if (selection.dim === 'actor') return 'person';
+    return 'person';
+  }
+
+  function iconKeyForTypeGroup(node) {
+    const first = node.children && node.children[0];
+    if (!first) return 'repo';
+    const def = Taxonomy.typeDef(first.selection.value);
+    return (def && def.icon) || 'repo';
+  }
   function removeCondition(condition) {
     const selection = condition && condition.removeSelection;
     if (!selection) return;
@@ -157,7 +258,7 @@
     const el = document.getElementById(OVERFLOW_ID);
     if (!el) return;
     const list = el.querySelector('[data-rgf-overflow-list]');
-    const conditions = snapshot.enabled ? FilterModel.activeConditions(snapshot.state) : [];
+    const conditions = FilterModel.summary(snapshot.state, snapshot).toolbar.conditions;
     renderConditionChips(list, conditions, 0);
     el.hidden = conditions.length === 0;
   }
@@ -173,7 +274,7 @@
 
   function openOverflow() {
     if (!latestSnapshot || !latestSnapshot.enabled) return;
-    const conditions = FilterModel.activeConditions(latestSnapshot.state);
+    const conditions = FilterModel.summary(latestSnapshot.state, latestSnapshot).toolbar.conditions;
     if (conditions.length <= CHIP_LIMIT) return;
     overflowOpen = true;
     const el = ensureOverflowPopover();
@@ -305,9 +406,10 @@
     const enable = toolbar.querySelector('[data-rgf-toolbar-enable]');
     const chips = toolbar.querySelector('[data-rgf-toolbar-chips]');
 
-    const statusText = toolbarStatusText(snapshot);
+    const viewSummary = FilterModel.summary(snapshot.state, snapshot);
+    const statusText = viewSummary.toolbar.status;
     if (status && status.textContent !== statusText) status.textContent = statusText;
-    const metaText = toolbarMetaText(snapshot);
+    const metaText = viewSummary.toolbar.meta;
     if (meta && meta.textContent !== metaText) meta.textContent = metaText;
     if (meta) meta.hidden = metaText === '';
 
@@ -327,7 +429,7 @@
     }
     if (enable) enable.hidden = snapshot.enabled;
 
-    const conditions = snapshot.enabled ? FilterModel.activeConditions(snapshot.state) : [];
+    const conditions = viewSummary.toolbar.conditions;
     if (overflowOpen && conditions.length <= CHIP_LIMIT) closeOverflow();
     if (chips) renderConditionChips(chips, conditions, CHIP_LIMIT);
     if (overflowOpen) renderOverflow(snapshot);
@@ -456,14 +558,21 @@
   }
 
   function createInput(row) {
+    const selection = row.selection;
+    const isRole = selection.dim === 'roleMode';
     const input = document.createElement('input');
-    input.type = row.inputType;
-    if (row.inputType === 'radio' && row.inputName) input.name = row.inputName;
+    input.type = isRole ? 'radio' : 'checkbox';
+    if (isRole) input.name = 'rgf-role-mode';
     input.checked = row.checked;
-    Object.assign(input.dataset, row.dataset);
+    if (selection.dim === 'roleMode') input.dataset.roleMode = selection.value;
+    else if (selection.dim === 'onlyMyRepos') input.dataset.scope = 'onlyMyRepos';
+    else if (selection.dim === 'section') input.dataset.section = selection.value;
+    else if (selection.dim === 'cardType') input.dataset.eventKey = selection.value;
+    else if (selection.dim === 'actor') input.dataset.actor = selection.value;
+    else if (selection.dim === 'repo') input.dataset.repo = selection.value;
     input.addEventListener('change', () => {
-      if (row.inputType === 'radio' && !input.checked) return;
-      FilterRuntime.setSelection(row.selection.dim, row.selection.value, input.checked)
+      if (isRole && !input.checked) return;
+      FilterRuntime.setSelection(selection.dim, selection.value, input.checked)
         .catch((error) => {
           console.error('[RefinedGithubFeeds] drawer selection failed', error);
         });
@@ -473,29 +582,30 @@
 
   function createRow(row) {
     const input = createInput(row);
-    const iconPath = Taxonomy.OCTICON_PATHS[row.iconKey] || Taxonomy.OCTICON_PATHS.person;
-    const rowEl = FeedSurface.createNativeRow({
-      name: row.name,
-      iconKey: row.iconKey,
+    const iconKey = iconKeyForRow(row);
+    const iconPath = Taxonomy.OCTICON_PATHS[iconKey] || Taxonomy.OCTICON_PATHS.person;
+    const rowEl = createNativeRow({
+      name: row.key,
+      iconKey,
       iconPath,
       checked: row.checked,
       label: row.label,
       desc: row.desc,
       input,
     });
-    rowEl.dataset.rgfNode = row.name;
+    rowEl.dataset.rgfNode = row.key;
     return rowEl;
   }
 
   function updateRow(rowEl, row) {
     const input = rowEl.querySelector('input');
     if (input && input.checked !== row.checked) input.checked = row.checked;
-    FeedSurface.updateRowSelection(rowEl, row.checked);
+    updateRowSelection(rowEl, row.checked);
     rowEl.hidden = row.visible === false;
   }
 
   function syncRows(list, rows) {
-    const desiredNames = new Set(rows.map((row) => row.name));
+    const desiredNames = new Set(rows.map((row) => row.key));
     const existing = new Map();
     for (const rowEl of [...list.children]) {
       const name = rowEl.dataset?.rgfNode || rowEl.dataset?.name;
@@ -506,10 +616,10 @@
       existing.set(name, rowEl);
     }
     rows.forEach((row, index) => {
-      let rowEl = existing.get(row.name);
+      let rowEl = existing.get(row.key);
       if (!rowEl) {
         rowEl = createRow(row);
-        existing.set(row.name, rowEl);
+        existing.set(row.key, rowEl);
       } else {
         updateRow(rowEl, row);
       }
@@ -523,11 +633,12 @@
   }
 
   function createTypeGroupElement(node) {
-    const iconPath = Taxonomy.OCTICON_PATHS[node.iconKey] || Taxonomy.OCTICON_PATHS.person;
-    const group = FeedSurface.createTypeGroup({
+    const iconKey = iconKeyForTypeGroup(node);
+    const iconPath = Taxonomy.OCTICON_PATHS[iconKey] || Taxonomy.OCTICON_PATHS.person;
+    const group = createTypeGroup({
       key: node.parentKey,
       title: node.title,
-      iconKey: node.iconKey,
+      iconKey,
       iconPath,
       metaText: typeGroupMetaText(node),
       open: expandedGroups.has(node.parentKey),
@@ -542,7 +653,7 @@
   }
 
   function syncTypeNodes(list, nodes) {
-    const desired = new Set(nodes.map((node) => (node.kind === 'typeGroup' ? node.key : node.name)));
+    const desired = new Set(nodes.map((node) => node.key));
     const existing = new Map();
     for (const el of [...list.children]) {
       const key = el.dataset?.rgfNode;
@@ -572,10 +683,10 @@
         if (group.list) syncRows(group.list, node.children);
         existing.set(node.key, el);
       } else {
-        el = existing.get(node.name);
+        el = existing.get(node.key);
         if (!el) {
           el = createRow(node);
-          existing.set(node.name, el);
+          existing.set(node.key, el);
         } else {
           updateRow(el, node);
         }
@@ -589,8 +700,8 @@
     return groups.map((group) => {
       if (group.kind !== 'types') return `F|${group.id}|${group.title}|${group.note || ''}`;
       const nodes = group.rows.map((node) => {
-        if (node.kind !== 'typeGroup') return `R:${node.name}`;
-        return `G:${node.name}:${node.children.map((child) => child.name).join(',')}`;
+        if (node.kind !== 'typeGroup') return `R:${node.key}`;
+        return `G:${node.key}:${node.children.map((child) => child.key).join(',')}`;
       }).join(',');
       return `T|${group.id}|${group.title}|${group.note || ''}|${nodes}`;
     }).join('||');
@@ -602,9 +713,9 @@
       container.dataset.rgfGroupSignature = signature;
       container.textContent = '';
       for (const group of hideGroups) {
-        const header = FeedSurface.createPanelHeader(group.title, group.note);
+        const header = createPanelHeader(group.title, group.note);
         header.dataset.rgfGroupHeader = group.id;
-        const list = FeedSurface.createMenuList();
+        const list = createMenuList();
         list.dataset.rgfGroup = group.id;
         container.append(header, list);
       }
@@ -639,7 +750,7 @@
     const rows = scopeGroups.flatMap((group) => group.rows);
     let list = container.querySelector('[data-rgf-group="scope"]');
     if (!list) {
-      list = FeedSurface.createMenuList();
+      list = createMenuList();
       list.dataset.rgfGroup = 'scope';
       container.appendChild(list);
     }
@@ -650,18 +761,19 @@
     if (!drawerOpen) return;
     const drawer = document.getElementById(DRAWER_ID);
     if (!drawer) return;
-    const summary = drawer.querySelector('[data-rgf-drawer-summary]');
-    if (summary) summary.textContent = drawerSummaryText(snapshot);
+    const summary = FilterModel.summary(snapshot.state, snapshot);
+    const summaryEl = drawer.querySelector('[data-rgf-drawer-summary]');
+    if (summaryEl) summaryEl.textContent = summary.drawer.summary;
 
     const diag = drawer.querySelector('[data-rgf-drawer-diag]');
     if (diag) {
-      const unknown = unknownTotal(snapshot);
-      diag.hidden = unknown === 0;
-      diag.textContent = unknown > 0 ? `未识别 ${unknown} 条事件类型（不参与本地过滤）` : '';
+      const diagnostics = summary.drawer.diagnostics;
+      diag.hidden = diagnostics === '';
+      diag.textContent = diagnostics;
     }
 
     const clear = drawer.querySelector('[data-rgf-drawer-clear]');
-    if (clear) clear.disabled = retainedConditions(snapshot).length === 0;
+    if (clear) clear.disabled = !summary.drawer.canClear;
 
     const groups = FilterModel.panelGroups(snapshot.state, snapshot);
     const hideZone = drawer.querySelector('[data-rgf-drawer-zone="hide"]');
@@ -802,7 +914,7 @@
 
     const sections = collectPaletteSections(view);
     const signature = `${view.queryKey}|${sections.map((section) => (
-      `${section.title}:${section.rows.map((row) => row.name).join(',')}`
+      `${section.title}:${section.rows.map((row) => row.key).join(',')}`
     )).join(';')}`;
 
     if (signature !== paletteSignature) {
@@ -816,7 +928,7 @@
         wrapper.appendChild(title);
         for (const row of section.rows) {
           const label = makeEl('label', 'rgf-palette-row');
-          label.dataset.rgfPaletteRow = row.name;
+          label.dataset.rgfPaletteRow = row.key;
           const input = document.createElement('input');
           input.type = 'checkbox';
           input.checked = row.checked;
@@ -829,7 +941,7 @@
           const text = makeEl('span', 'rgf-palette-row-label', row.resultLabel || row.label);
           label.append(input, text);
           wrapper.appendChild(label);
-          existing.set(row.name, { input, row });
+          existing.set(row.key, { input, row });
         }
         results.appendChild(wrapper);
       }
@@ -838,7 +950,7 @@
       const existing = palette._rgfRows || new Map();
       for (const section of sections) {
         for (const row of section.rows) {
-          const entry = existing.get(row.name);
+          const entry = existing.get(row.key);
           if (entry && entry.input.checked !== row.checked) entry.input.checked = row.checked;
         }
       }

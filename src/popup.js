@@ -4,27 +4,18 @@
 const $ = (id) => document.getElementById(id);
 
 function render(state) {
-  const enabled = state.enabled;
-  $('enabled').checked = enabled;
+  const summary = FilterModel.summary(state);
+  $('enabled').checked = summary.enabled;
 
-  const retained = FilterModel.activeConditions({ ...state, enabled: true });
-  const title = $('status-title');
-  if (!enabled) {
-    title.textContent = retained.length > 0
-      ? `本地过滤已停用 · 已保存 ${retained.length} 项条件`
-      : '本地过滤已停用';
-  } else if (retained.length > 0) {
-    title.textContent = `当前生效 ${retained.length} 项条件`;
-  } else {
-    title.textContent = '暂无生效条件';
-  }
+  $('status-title').textContent = summary.popup.title;
 
+  const conditions = summary.popup.conditions;
   const list = $('conditions');
   list.textContent = '';
-  list.hidden = retained.length === 0;
-  $('empty').hidden = retained.length > 0;
-  list.classList.toggle('is-disabled', !enabled);
-  for (const condition of retained) {
+  list.hidden = conditions.length === 0;
+  $('empty').hidden = conditions.length > 0;
+  list.classList.toggle('is-disabled', !summary.enabled);
+  for (const condition of conditions) {
     const item = document.createElement('li');
     const kind = document.createElement('span');
     kind.className = 'condition-kind' + (condition.kind === 'scope' ? ' scope' : '');
@@ -35,7 +26,7 @@ function render(state) {
     list.appendChild(item);
   }
 
-  $('clear').disabled = retained.length === 0;
+  $('clear').disabled = !summary.popup.canClear;
 }
 
 async function init() {

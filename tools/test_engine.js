@@ -1,22 +1,22 @@
 // RefinedGithubFeeds - 零依赖单元测试
-// 测试面是四个模块 interface：Taxonomy / Shared / FilterModel / Settings。
+// 测试面是五个模块 interface：Taxonomy / FilterModel / Shared / Settings / FilterRuntime。
 'use strict';
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
 const root = path.join(__dirname, '..', 'src');
-const source = ['taxonomy.js', 'filter-model.js', 'shared.js', 'settings.js']
+const source = ['taxonomy.js', 'filter-model.js', 'shared.js', 'settings.js', 'filter-runtime.js']
   .map((file) => fs.readFileSync(path.join(root, file), 'utf8'))
   .join('\n');
 
 const ctx = { console };
 vm.createContext(ctx);
 const api = vm.runInContext(
-  source + '\n;({ Taxonomy, FilterModel, Shared, Settings });',
+  source + '\n;({ Taxonomy, FilterModel, Shared, Settings, FilterRuntime });',
   ctx,
 );
-const { Taxonomy, FilterModel, Shared, Settings } = api;
+const { Taxonomy, FilterModel, Shared, Settings, FilterRuntime } = api;
 
 let passed = 0;
 let failed = 0;
@@ -49,20 +49,24 @@ check('每个类型都有结构化字段', types.every((t) => (
   && t.desc && t.icon && t.section && t.nativeGroup && Array.isArray(t.searchTerms)
   && t.searchTerms.length > 0
 )), true);
-check('每个类型都归属 local 分组', types.every((t) => Taxonomy.groupForType(t.type)?.mode === 'local'), true);
-check('每个类型都被其分组声明', types.every((t) => Taxonomy.groupForType(t.type)?.types.includes(t.type)), true);
+check('每个类型都归属 local 分组', types.every((t) => groups.some((g) => g.name === t.nativeGroup && g.mode === 'local')), true);
+check('每个类型都被其分组声明', types.every((t) => groups.some((g) => g.name === t.nativeGroup && g.types.includes(t.type))), true);
 check('分组声明的类型与类型表一一对应',
   groups.flatMap((g) => g.types).sort(),
   types.map((t) => t.type).sort());
 check('三个展示分组', Taxonomy.CARD_SECTION_ORDER, ['社交动态', '仓库活动', '发现内容']);
-check('展示分组数量', Taxonomy.cardTypesBySection().map((s) => [s.section, s.types.length]), [
+check('展示分组数量', Taxonomy.CARD_SECTION_ORDER.map((section) => [
+  section,
+  types.filter((t) => t.section === section).length,
+]), [
   ['社交动态', 12], ['仓库活动', 18], ['发现内容', 6],
 ]);
 check('每个展示分组都有定义', Taxonomy.CARD_SECTION_ORDER.every((name) => !!Taxonomy.sectionDef(name)), true);
-check('Announcements 是 local', Taxonomy.isLocalGroup('Announcements'), true);
-check('Sponsors 是 pass-through', Taxonomy.isLocalGroup('Sponsors'), false);
-check('Stars 是 local', Taxonomy.isLocalGroup('Stars'), true);
-check('ANNOUNCEMENT 细类归属 Announcements', Taxonomy.groupForType('ANNOUNCEMENT:OTHER_OTHER').name, 'Announcements');
+const nativeMode = (name) => groups.find((g) => g.name === name)?.mode;
+check('Announcements 是 local', nativeMode('Announcements'), 'local');
+check('Sponsors 是 pass-through', nativeMode('Sponsors'), 'pass-through');
+check('Stars 是 local', nativeMode('Stars'), 'local');
+check('ANNOUNCEMENT 细类归属 Announcements', Taxonomy.typeDef('ANNOUNCEMENT:OTHER_OTHER').nativeGroup, 'Announcements');
 check('ANNOUNCEMENT 细类展示分组', Taxonomy.sectionForType('ANNOUNCEMENT:OTHER_OTHER'), '仓库活动');
 
 const typeKeysOf = (prefix) => types.filter((t) => t.type.startsWith(prefix)).map((t) => t.type);
@@ -86,7 +90,7 @@ check('推荐细分标签', types
   .map((t) => t.label), ['推荐给你', '你关注的人在看的']);
 check('推荐细分归属 Recommendations', types
   .filter((t) => t.type.startsWith('REPOSITORY_RECOMMENDATION'))
-  .every((t) => Taxonomy.groupForType(t.type).name === 'Recommendations'), true);
+  .every((t) => t.nativeGroup === 'Recommendations'), true);
 check('旧单键不再作为有效类型', [
   Taxonomy.typeDef('STARRED_REPOSITORY'),
   Taxonomy.typeDef('FOLLOW'),
@@ -209,8 +213,8 @@ check('细类：关注的人在看保持不变', Shared.buildItem(signals({ hydr
 check('细类：趋势榜保持不变', Shared.buildItem(signals({ hydroCardType: 'TRENDING_REPOSITORY', actor: null, repo: 'trend/x' }), 'alice').eventKey, 'TRENDING_REPOSITORY');
 check('细类：未知类型保持不变', Shared.buildItem(signals({ hydroCardType: 'SPONSORED_REPOSITORY', actor: 'bob', repo: 'alice/tool' }), 'alice').eventKey, 'SPONSORED_REPOSITORY');
 
-// ---- Shared.decide / FilterModel 纯裁决 ----
-const D = Shared.decide;
+// ---- FilterModel 纯裁决 ----
+const D = FilterModel.decide;
 const baseItem = (over) => ({
   actor: 'bob',
   actorRole: 'user',
@@ -358,22 +362,22 @@ check('面板描述：分区归属 hide/scope',
     ['types-仓库活动', 'hide'], ['types-发现内容', 'hide'], ['actors', 'hide'], ['repos', 'hide'],
   ]);
 check('面板描述：角色单选与只看我仓库',
-  panelGroups[0].rows.map((r) => [r.inputType, r.checked, r.selection.dim, r.selection.value]),
+  panelGroups[0].rows.map((r) => [r.selection.dim, r.selection.value, r.checked]),
   [
-    ['radio', false, 'roleMode', 'all'],
-    ['radio', false, 'roleMode', 'self'],
-    ['radio', true, 'roleMode', 'orgs'],
-    ['radio', false, 'roleMode', 'users'],
-    ['checkbox', true, 'onlyMyRepos', true],
+    ['roleMode', 'all', false],
+    ['roleMode', 'self', false],
+    ['roleMode', 'orgs', true],
+    ['roleMode', 'users', false],
+    ['onlyMyRepos', true, true],
   ]);
-check('面板描述：事件大类勾选', panelGroups[1].rows.map((r) => [r.dataset.section, r.checked]), [['社交动态', true], ['仓库活动', false], ['发现内容', true]]);
+check('面板描述：事件大类勾选', panelGroups[1].rows.map((r) => [r.selection.value, r.checked]), [['社交动态', true], ['仓库活动', false], ['发现内容', true]]);
 
 const socialNodes = panelGroups[2].rows;
 check('面板描述：社交动态为四个可折叠动作组', socialNodes.map((n) => [n.kind, n.title]), [
   ['typeGroup', 'Star'], ['typeGroup', 'Fork'], ['typeGroup', '关注'], ['typeGroup', '创建仓库'],
 ]);
 const starNode = socialNodes.find((n) => n.parentKey === 'STARRED_REPOSITORY');
-check('面板描述：Star 子开关为短标签', starNode.children.map((r) => [r.dataset.eventKey, r.label]),
+check('面板描述：Star 子开关为短标签', starNode.children.map((r) => [r.selection.value, r.label]),
   [
     ['STARRED_REPOSITORY:OTHER_MINE', '别人 · 我的仓库'],
     ['STARRED_REPOSITORY:OTHER_OTHER', '别人 · 其他仓库'],
@@ -399,20 +403,27 @@ check('面板描述：发现内容为一个折叠组 + 三个单行', panelGroup
 ]);
 const leafCount = panelGroups.reduce((sum, g) => sum + g.rows.reduce((n, node) => n + (node.kind === 'typeGroup' ? node.children.length : 1), 0), 0);
 check('面板描述：叶子开关总数 36 类型 + 5 角色 + 3 大类 + 3 发起者 + 2 仓库', leafCount, 49);
-check('面板描述：发起者列表发现项加已屏蔽项', panelGroups[5].rows.map((r) => [r.dataset.actor, r.checked]), [
+check('面板描述：发起者列表发现项加已屏蔽项', panelGroups[5].rows.map((r) => [r.selection.value, r.checked]), [
   ['alice', true], ['bob', true], ['zed', false],
 ]);
-check('面板描述：仓库列表', panelGroups[6].rows.map((r) => r.dataset.repo), ['a/b', 'c/d']);
+check('面板描述：仓库列表', panelGroups[6].rows.map((r) => r.selection.value), ['a/b', 'c/d']);
 check('面板描述：每行带检索索引', panelGroups.every((g) => g.rows.every((node) => (
   node.kind === 'typeGroup'
     ? node.children.every((child) => child.search && child.search.haystack)
     : node.search && node.search.haystack
 ))), true);
+check('面板描述：描述器不携带 DOM 契约或图标字段', panelGroups.every((g) => g.rows.every((node) => (
+  node.kind === 'typeGroup'
+    ? !('name' in node) && !('iconKey' in node) && node.children.every((child) => (
+      !('name' in child) && !('dataset' in child) && !('inputType' in child) && !('iconKey' in child)
+    ))
+    : !('name' in node) && !('dataset' in node) && !('inputType' in node) && !('iconKey' in node)
+))), true);
 
 const manyActors = Array.from({ length: 30 }, (_, i) => `actor${i}`);
 const cappedGroups = FilterModel.panelGroups(FilterModel.normalize({ blockedActors: ['zzzz'] }), { actors: manyActors, repos: [] });
 check('面板描述：发现项上限 24 且保留已屏蔽项',
-  [cappedGroups[5].rows.length, cappedGroups[5].rows.at(-1).dataset.actor],
+  [cappedGroups[5].rows.length, cappedGroups[5].rows.at(-1).selection.value],
   [25, 'zzzz']);
 
 // ---- FilterModel：分类检索 ----
@@ -442,7 +453,7 @@ const compactView = FilterModel.panelView(searchState, panelSnapshot, '别人sta
 check('检索：中文/英文紧凑匹配只命中 Star 别人的我的仓库', [
   compactView.active,
   compactView.matchCount,
-  visibleLeafRows(compactView).map((r) => r.dataset.eventKey),
+  visibleLeafRows(compactView).map((r) => r.selection.value),
 ], [true, 1, ['STARRED_REPOSITORY:OTHER_MINE']]);
 check('检索：命中父组自动标记可见且其他大组隐藏', [
   compactView.groups.find((g) => g.id === 'types-社交动态').visible,
@@ -463,19 +474,19 @@ check('检索：仅目标细类所在折叠组可见', socialView.rows
 const forkView = FilterModel.panelView(searchState, panelSnapshot, 'Fork 我的仓库');
 check('检索：多词 AND 匹配 Fork 我的仓库', [
   forkView.matchCount,
-  visibleLeafRows(forkView).map((r) => r.dataset.eventKey),
+  visibleLeafRows(forkView).map((r) => r.selection.value),
 ], [1, ['FORKED_REPOSITORY:OTHER_MINE']]);
 
 const aliasView = FilterModel.panelView(searchState, panelSnapshot, '标星 其他仓库');
 check('检索：同义词与关系词组合匹配', [
   aliasView.matchCount,
-  visibleLeafRows(aliasView).map((r) => r.dataset.eventKey),
+  visibleLeafRows(aliasView).map((r) => r.selection.value),
 ], [1, ['STARRED_REPOSITORY:OTHER_OTHER']]);
 
 const actorView = FilterModel.panelView(searchState, panelSnapshot, '@bob');
 check('检索：匹配发起者值', [
   actorView.matchCount,
-  visibleLeafRows(actorView).map((r) => r.dataset.actor),
+  visibleLeafRows(actorView).map((r) => r.selection.value),
 ], [1, ['bob']]);
 
 const noMatchView = FilterModel.panelView(searchState, panelSnapshot, 'zzz-no-such-filter');
@@ -491,13 +502,13 @@ const hiddenSearchState = FilterModel.normalize({
 const hiddenSearchView = FilterModel.panelView(hiddenSearchState, panelSnapshot, '已隐藏');
 check('检索：当前生效隐藏条件可检索', [
   hiddenSearchView.matchCount,
-  visibleLeafRows(hiddenSearchView).map((r) => r.dataset.eventKey || r.dataset.actor),
+  visibleLeafRows(hiddenSearchView).map((r) => r.selection.value),
 ], [2, ['STARRED_REPOSITORY:OTHER_MINE', 'zed']]);
 
 const searchStarView = FilterModel.panelView(searchState, panelSnapshot, 'star');
 check('检索：动作词命中全部 Star 细类', visibleLeafRows(searchStarView)
-  .filter((r) => r.dataset.eventKey && r.dataset.eventKey.startsWith('STARRED_REPOSITORY:'))
-  .map((r) => r.dataset.eventKey), [
+  .filter((r) => r.selection.dim === 'cardType' && r.selection.value.startsWith('STARRED_REPOSITORY:'))
+  .map((r) => r.selection.value), [
   'STARRED_REPOSITORY:OTHER_MINE',
   'STARRED_REPOSITORY:OTHER_OTHER',
   'STARRED_REPOSITORY:SELF',
@@ -515,7 +526,7 @@ const summaryState = FilterModel.normalize({
   blockedActors: ['bob', 'zed'],
   blockedRepos: ['owner/repo'],
 });
-const activeSummary = FilterModel.activeConditions(summaryState);
+const activeSummary = FilterModel.summary(summaryState, {}).toolbar.conditions;
 check('生效条件：隐藏在前、聚焦范围在后',
   activeSummary.map((entry) => entry.label),
   [
@@ -555,16 +566,62 @@ check('生效条件：每项带精确移除选择',
     { dim: 'roleMode', value: 'all', checked: true },
     { dim: 'onlyMyRepos', value: true, checked: false },
   ]);
-check('生效条件：默认无生效条件', FilterModel.activeConditions(FilterModel.normalize({})), []);
-check('生效条件：总开关停用时无生效条件', FilterModel.activeConditions(FilterModel.normalize({
+check('生效条件：默认无生效条件', FilterModel.summary(FilterModel.normalize({}), {}).toolbar.conditions, []);
+check('生效条件：总开关停用时无生效条件', FilterModel.summary(FilterModel.normalize({
   enabled: false,
   scope: { roleMode: 'users' },
   blockedActors: ['bob'],
-})), []);
-check('生效条件：true 维度不入摘要', FilterModel.activeConditions(FilterModel.normalize({
+}), {}).toolbar.conditions, []);
+check('生效条件：true 维度不入摘要', FilterModel.summary(FilterModel.normalize({
   sections: { '仓库活动': true },
   cardTypes: { 'FOLLOW:OTHER_ME': true },
-})), []);
+}), {}).toolbar.conditions, []);
+const summaryHidden = FilterModel.summary(summaryState, {
+  hiddenCount: 4,
+  unrecognized: [{ key: 'SPONSORED_REPOSITORY', count: 2 }],
+});
+check('摘要：启用、隐藏计数、未识别与全部条件', [
+  summaryHidden.enabled, summaryHidden.suspended, summaryHidden.hiddenCount, summaryHidden.unknownCount,
+  summaryHidden.toolbar.status, summaryHidden.toolbar.meta, summaryHidden.toolbar.conditions.length,
+  summaryHidden.drawer.summary, summaryHidden.drawer.diagnostics, summaryHidden.drawer.canClear,
+  summaryHidden.popup.title, summaryHidden.popup.conditions.length, summaryHidden.popup.canClear,
+], [
+  true, false, 4, 2,
+  '已隐藏 4 条', '未识别 2 条', 9,
+  '已隐藏 4 条动态', '未识别 2 条事件类型（不参与本地过滤）', true,
+  '当前生效 9 项条件', 9, true,
+]);
+const summarySuspended = FilterModel.summary(summaryState, { hiddenCount: 3, suspended: true });
+check('摘要：临时撤销状态', [
+  summarySuspended.suspended, summarySuspended.toolbar.status, summarySuspended.drawer.summary,
+], [true, '临时显示中 · 将隐藏 3 条', '临时显示全部 · 将隐藏 3 条']);
+const summaryDisabled = FilterModel.summary({ ...summaryState, enabled: false }, { hiddenCount: 0 });
+check('摘要：停用保留已保存条件但不生效', [
+  summaryDisabled.enabled, summaryDisabled.toolbar.status, summaryDisabled.toolbar.meta,
+  summaryDisabled.toolbar.conditions.length, summaryDisabled.drawer.summary,
+  summaryDisabled.drawer.diagnostics, summaryDisabled.drawer.canClear,
+  summaryDisabled.popup.title, summaryDisabled.popup.conditions.length, summaryDisabled.popup.canClear,
+], [
+  false, '已停用', '已保存 9 项条件',
+  0, '本地过滤已停用 · 已保存 9 项条件',
+  '', true,
+  '本地过滤已停用 · 已保存 9 项条件', 9, true,
+]);
+const summaryEmpty = FilterModel.summary(FilterModel.normalize({}), {});
+const summaryDisabledEmpty = FilterModel.summary(FilterModel.normalize({ enabled: false }), {});
+check('摘要：空条件状态', [
+  summaryEmpty.toolbar.status, summaryEmpty.toolbar.meta,
+  summaryEmpty.drawer.summary, summaryEmpty.drawer.diagnostics, summaryEmpty.drawer.canClear,
+  summaryEmpty.popup.title, summaryEmpty.popup.conditions, summaryEmpty.popup.canClear,
+  summaryDisabledEmpty.toolbar.meta, summaryDisabledEmpty.drawer.summary,
+  summaryDisabledEmpty.popup.title, summaryDisabledEmpty.popup.canClear,
+], [
+  '暂无隐藏', '',
+  '暂无隐藏动态', '', false,
+  '暂无生效条件', [], false,
+  '', '本地过滤已停用',
+  '本地过滤已停用', false,
+]);
 const clearedSummary = FilterModel.clearConditions(summaryState);
 check('清空本地条件：保留 enabled 并重置全部过滤状态', clearedSummary, {
   enabled: true,
@@ -726,6 +783,197 @@ check('快捷撤销：仓库移出屏蔽', FilterModel.undoQuick(FilterModel.nor
   check('settings 屏蔽发起者清洗与去重', invalidListState.blockedActors, ['alice']);
   check('settings 非法 blockedRepos 回退空数组', invalidListState.blockedRepos, []);
   check('settings sections 仅保留布尔值', invalidListState.sections, { '仓库活动': false });
+
+  // ---- FilterRuntime：可构造工厂、注入式 adapter、不可变快照与句柄契约 ----
+  const rtSignals = (over = {}) => ({
+    actor: 'bob',
+    actorIsOrganization: false,
+    repo: 'bob/tool',
+    targetUser: null,
+    hydroCardType: 'STARRED_REPOSITORY',
+    hydroRelationship: null,
+    cardSubPosition: null,
+    iconClasses: '',
+    hasPublicIcon: false,
+    hasListLink: false,
+    text: '',
+    ...over,
+  });
+  let rtHandles = [
+    { id: 'starBob', signals: rtSignals({ actor: 'bob', repo: 'bob/tool' }) },
+    { id: 'starSub', signals: rtSignals({ actor: 'bob', repo: 'bob/tool', cardSubPosition: 1 }) },
+    { id: 'mergedAlice', signals: rtSignals({ actor: 'alice', repo: 'alice/tool', hydroCardType: 'MERGED_PULL_REQUEST' }) },
+    { id: 'releaseOrg', signals: rtSignals({ actor: 'acme-org', actorIsOrganization: true, repo: 'acme-org/lib', hydroCardType: 'RELEASE' }) },
+    { id: 'unknown', signals: rtSignals({ actor: 'bob', repo: 'sponsor/proj', hydroCardType: 'SPONSORED_REPOSITORY' }) },
+    { id: 'rec', signals: rtSignals({ actor: null, repo: 'suggest/alpha', hydroCardType: 'REPOSITORY_RECOMMENDATION', hydroRelationship: 'STARRED' }) },
+  ];
+  const rtSettings = Settings.create(Settings.memoryAdapter());
+  const rtLogs = [];
+  const rtFeed = { id: 'feed-a' };
+  let rtPageChange = null;
+  let rtScheduled = null;
+  let rtScheduleCalls = 0;
+  const rtRuntime = FilterRuntime.create({
+    settings: rtSettings,
+    page: {
+      findFeed: () => rtFeed,
+      items: () => rtHandles,
+      currentUser: () => 'alice',
+      readItem: (handle) => handle.signals,
+    },
+    observe: (onChange) => {
+      rtPageChange = onChange;
+      return () => {};
+    },
+    schedule: (fn) => {
+      rtScheduled = fn;
+      rtScheduleCalls += 1;
+      return 1;
+    },
+    cancel: () => {
+      rtScheduled = null;
+    },
+    log: (message) => rtLogs.push(message),
+  });
+  const rtSnapshots = [];
+  let rtReplay = null;
+  rtRuntime.subscribe((snapshot) => rtSnapshots.push(snapshot));
+  await rtRuntime.start();
+  rtRuntime.subscribe((snapshot) => { rtReplay = snapshot; });
+  const rtInitial = rtSnapshots.at(-1);
+  check('runtime：首次快照来自注入的 page 与 settings', [
+    rtInitial.feedFound, rtInitial.enabled, rtInitial.hiddenCount,
+    rtInitial.results.length, rtInitial.results[0].handle === rtHandles[0], 'el' in rtInitial.results[0],
+    rtInitial.results[1].topLevel, rtInitial.results[0].topLevel,
+  ], [true, true, 0, 6, true, false, false, true]);
+  check('runtime：订阅立即回放最新快照', rtReplay === rtInitial, true);
+  check('runtime：快照与 results 不可变', [
+    Object.isFrozen(rtInitial), Object.isFrozen(rtInitial.results),
+    Object.isFrozen(rtInitial.actors), Object.isFrozen(rtInitial.unrecognized),
+  ], [true, true, true, true]);
+  check('runtime：facets 跳过子卡并按发现顺序去重', [
+    rtInitial.actors, rtInitial.repos,
+  ], [
+    ['bob', 'alice', 'acme-org'],
+    ['bob/tool', 'alice/tool', 'acme-org/lib', 'sponsor/proj', 'suggest/alpha'],
+  ]);
+  check('runtime：未识别事件按顶层条目聚合并只记录一次日志', [
+    rtInitial.unrecognized, rtLogs,
+  ], [
+    [{ key: 'SPONSORED_REPOSITORY', count: 1 }],
+    ['[RefinedGithubFeeds] 本页未识别事件类型 1 条：SPONSORED_REPOSITORY×1'],
+  ]);
+
+  const rtTypeQuick = await rtRuntime.toggleQuick('type', 'STARRED_REPOSITORY:OTHER_OTHER');
+  const rtAfterType = rtSnapshots.at(-1);
+  check('runtime：快捷隐藏类型返回反馈并立即更新快照', [
+    rtTypeQuick.dim, rtTypeQuick.hidden, rtTypeQuick.newlyHidden, rtTypeQuick.targetLabel,
+    rtAfterType.hiddenCount,
+    rtAfterType.results.find((r) => r.handle.id === 'starBob').hidden,
+    rtAfterType.results.find((r) => r.handle.id === 'starSub').hidden,
+    rtAfterType.results.find((r) => r.handle.id === 'mergedAlice').hidden,
+    rtSettings.get().cardTypes['STARRED_REPOSITORY:OTHER_OTHER'],
+  ], ['type', true, 1, '别人 Star 其他仓库', 1, true, true, false, false]);
+  await rtRuntime.undoQuickAction('type', 'STARRED_REPOSITORY:OTHER_OTHER');
+  check('runtime：撤销类型快捷动作恢复条目', [
+    rtSnapshots.at(-1).hiddenCount,
+    rtSnapshots.at(-1).results.find((r) => r.handle.id === 'starBob').hidden,
+    rtSettings.get().cardTypes['STARRED_REPOSITORY:OTHER_OTHER'],
+  ], [0, false, true]);
+
+  const rtActorQuick = await rtRuntime.toggleQuick('actor', 'bob');
+  const rtAfterActor = rtSnapshots.at(-1);
+  check('runtime：快捷隐藏发起者覆盖该发起者的顶层条目', [
+    rtActorQuick.hidden, rtActorQuick.newlyHidden, rtActorQuick.targetLabel,
+    rtAfterActor.hiddenCount,
+    rtAfterActor.results.find((r) => r.handle.id === 'starBob').hidden,
+    rtAfterActor.results.find((r) => r.handle.id === 'starSub').hidden,
+    rtAfterActor.results.find((r) => r.handle.id === 'unknown').hidden,
+    rtAfterActor.results.find((r) => r.handle.id === 'rec').hidden,
+    rtSettings.get().blockedActors,
+  ], [true, 2, '@bob', 2, true, true, true, false, ['bob']]);
+  await rtRuntime.setSelection('actor', 'bob', true);
+  check('runtime：面板选择恢复发起者后同步清空', [
+    rtSnapshots.at(-1).hiddenCount, rtSettings.get().blockedActors,
+  ], [0, []]);
+
+  const rtRepoQuick = await rtRuntime.toggleQuick('repo', 'bob/tool');
+  const rtAfterRepo = rtSnapshots.at(-1);
+  check('runtime：快捷隐藏仓库并继承到子卡', [
+    rtRepoQuick.hidden, rtRepoQuick.newlyHidden, rtRepoQuick.targetLabel,
+    rtAfterRepo.hiddenCount,
+    rtAfterRepo.results.find((r) => r.handle.id === 'starBob').hidden,
+    rtAfterRepo.results.find((r) => r.handle.id === 'starSub').hidden,
+    rtSettings.get().blockedRepos,
+  ], [true, 1, 'bob/tool', 1, true, true, ['bob/tool']]);
+  await rtRuntime.undoQuickAction('repo', 'bob/tool');
+  check('runtime：撤销仓库快捷动作恢复', [
+    rtSnapshots.at(-1).hiddenCount, rtSettings.get().blockedRepos,
+  ], [0, []]);
+
+  await rtRuntime.setSelection('section', '社交动态', false);
+  check('runtime：事件大类选择隐藏整组', [
+    rtSnapshots.at(-1).hiddenCount,
+    rtSnapshots.at(-1).results.find((r) => r.handle.id === 'starBob').hidden,
+    rtSettings.get().sections['社交动态'],
+  ], [1, true, false]);
+  await rtRuntime.setSelection('section', '社交动态', true);
+  check('runtime：事件大类恢复', rtSnapshots.at(-1).hiddenCount, 0);
+
+  await rtRuntime.setSelection('actor', 'bob', false);
+  rtRuntime.toggleSuspended();
+  const rtSuspended = rtSnapshots.at(-1);
+  check('runtime：临时显示全部保留将隐藏计数', [
+    rtSuspended.suspended, rtSuspended.hiddenCount,
+    rtSuspended.results.find((r) => r.handle.id === 'starBob').hidden,
+    rtSuspended.results.find((r) => r.handle.id === 'unknown').hidden,
+  ], [true, 2, false, false]);
+  await rtSettings.patch({ scope: { roleMode: 'orgs' } });
+  const rtAfterScope = rtSnapshots.at(-1);
+  check('runtime：外部设置变更结束临时撤销并立即重算', [
+    rtAfterScope.suspended, rtAfterScope.hiddenCount,
+    rtAfterScope.results.find((r) => r.handle.id === 'starBob').hidden,
+    rtAfterScope.results.find((r) => r.handle.id === 'mergedAlice').hidden,
+    rtAfterScope.results.find((r) => r.handle.id === 'releaseOrg').hidden,
+    rtAfterScope.results.find((r) => r.handle.id === 'unknown').hidden,
+    rtAfterScope.results.find((r) => r.handle.id === 'rec').hidden,
+  ], [false, 3, true, true, false, true, false]);
+
+  const rtCleared = await rtRuntime.clearConditions();
+  check('runtime：清空条件重置状态并刷新快照', [
+    rtCleared.scope, rtCleared.blockedActors, rtSnapshots.at(-1).hiddenCount,
+  ], [{ roleMode: 'all', onlyMyRepos: false }, [], 0]);
+
+  await rtRuntime.setEnabled(false);
+  const rtDisabled = rtSnapshots.at(-1);
+  check('runtime：停用后不产生隐藏与未识别诊断但保留 facets', [
+    rtDisabled.enabled, rtDisabled.hiddenCount, rtDisabled.results.length,
+    rtDisabled.results.every((r) => !r.hidden && r.topLevel && r.item === null),
+    rtDisabled.unrecognized.length, rtDisabled.actors,
+  ], [false, 0, 6, true, 0, ['bob', 'alice', 'acme-org']]);
+  await rtRuntime.setEnabled(true);
+  check('runtime：重新启用恢复识别', [
+    rtSnapshots.at(-1).enabled, rtSnapshots.at(-1).unrecognized,
+  ], [true, [{ key: 'SPONSORED_REPOSITORY', count: 1 }]]);
+
+  rtHandles = [...rtHandles, {
+    id: 'newStar',
+    signals: rtSignals({ actor: 'carol', repo: 'carol/new', hydroCardType: 'STARRED_REPOSITORY' }),
+  }];
+  const rtBeforePage = rtSnapshots.length;
+  rtPageChange();
+  check('runtime：页面变更经注入 schedule 防抖而非同步发布', [
+    rtSnapshots.length, rtScheduleCalls, typeof rtScheduled,
+  ], [rtBeforePage, 1, 'function']);
+  rtScheduled();
+  const rtAfterPage = rtSnapshots.at(-1);
+  check('runtime：防抖回调后应用新条目', [
+    rtSnapshots.length, rtAfterPage.results.length,
+    rtAfterPage.results.at(-1).handle.id, rtAfterPage.results.at(-1).hidden,
+    rtAfterPage.actors,
+  ], [rtBeforePage + 1, 7, 'newStar', false, ['bob', 'alice', 'acme-org', 'carol']]);
+  check('runtime：相同未识别集合不重复记录诊断', rtLogs.length, 1);
+  rtRuntime.stop();
 
   console.log(`\n${passed} 通过, ${failed} 失败`);
   process.exit(failed ? 1 : 0);

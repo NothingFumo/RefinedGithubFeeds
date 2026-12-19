@@ -272,7 +272,7 @@
 
     if (!snapshot.enabled) closeQuickMenus();
     for (const result of snapshot.results) {
-      const el = result.el;
+      const el = result.handle;
       if (result.hidden) el.style.setProperty('display', 'none', 'important');
       else el.style.removeProperty('display');
       if (snapshot.enabled && result.topLevel) {

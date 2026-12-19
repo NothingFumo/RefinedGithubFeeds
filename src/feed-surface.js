@@ -1,5 +1,5 @@
-// RefinedGithubFeeds - /feed 页面结构（FeedSurface）
-// 深层页面 surface：容器、条目 DOM→纯值信号、工具条宿主与原生标记都集中在这里。
+// RefinedGithubFeeds - /feed 页面信号读取（FeedSurface）
+// 深层页面 surface：只负责容器、条目列表、工具条宿主与 DOM→纯值信号。
 'use strict';
 
 const FeedSurface = (() => {
@@ -129,130 +129,11 @@ const FeedSurface = (() => {
     };
   }
 
-  // ---- 原生筛选面板标记：完全仿原生行；不挂 data-action，避免被 Catalyst 接管 ----
-  function createPanelHeader(title, note) {
-    const head = document.createElement('div');
-    head.className = 'tmp-px-3 mt-2';
-    const h5 = document.createElement('h5');
-    h5.className = 'd-flex flex-items-center';
-    h5.textContent = title;
-    head.appendChild(h5);
-    if (note) {
-      const p = document.createElement('p');
-      p.className = 'small color-fg-muted mt-1';
-      p.textContent = note;
-      head.appendChild(p);
-    }
-    return head;
-  }
-
-  function createMenuList() {
-    const list = document.createElement('div');
-    list.className = 'SelectMenu-list SelectMenu-list--borderless';
-    list.setAttribute('role', 'menu');
-    return list;
-  }
-
-  function createOcticon({ iconKey, iconPath, className }) {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('data-component', 'Octicon');
-    svg.setAttribute('height', '16');
-    svg.setAttribute('viewBox', '0 0 16 16');
-    svg.setAttribute('width', '16');
-    svg.setAttribute('data-view-component', 'true');
-    svg.setAttribute('class', className || ('octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2'));
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', iconPath || '');
-    svg.appendChild(path);
-    return svg;
-  }
-
-  function createNativeRow({ name, iconKey, iconPath, checked, label, desc, input }) {
-    const rowEl = document.createElement('label');
-    rowEl.className = 'd-flex pl-0 my-2 tmp-px-3 flex-column flex-items-start text-normal SelectMenu-item js-navigation-item';
-    rowEl.dataset.selected = checked ? 'true' : 'false';
-    rowEl.dataset.name = name;
-
-    const head = document.createElement('div');
-    head.className = 'd-flex flex-items-center';
-    const svg = createOcticon({
-      iconKey,
-      iconPath,
-      className: 'octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2',
-    });
-
-    const h5 = document.createElement('h5');
-    h5.className = 'd-flex flex-items-center';
-    h5.textContent = label;
-
-    head.append(input, svg, h5);
-    rowEl.appendChild(head);
-
-    if (desc) {
-      const descWrap = document.createElement('div');
-      descWrap.className = 'd-flex flex-column';
-      const span = document.createElement('span');
-      span.className = 'small color-fg-muted mt-1';
-      span.style.marginLeft = '21px';
-      span.textContent = desc;
-      descWrap.appendChild(span);
-      rowEl.appendChild(descWrap);
-    }
-    return rowEl;
-  }
-
-  function updateRowSelection(rowEl, checked) {
-    if (rowEl) rowEl.dataset.selected = checked ? 'true' : 'false';
-  }
-
-  // 可拆分事件类型的父标题：只作折叠/展开入口，不含复选框。
-  function createTypeGroup({ key, title, iconKey, iconPath, metaText, open }) {
-    const details = document.createElement('details');
-    details.className = 'rgf-type-group';
-    details.dataset.rgfTypeGroup = key;
-
-    const summary = document.createElement('summary');
-    summary.className = 'rgf-type-group-summary tmp-px-3';
-    const head = document.createElement('span');
-    head.className = 'rgf-type-group-head';
-    const icon = createOcticon({
-      iconKey,
-      iconPath,
-      className: 'octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2',
-    });
-    const titleEl = document.createElement('span');
-    titleEl.className = 'rgf-type-group-title';
-    titleEl.textContent = title;
-    const metaEl = document.createElement('span');
-    metaEl.className = 'small color-fg-muted rgf-type-group-meta';
-    metaEl.textContent = metaText || '';
-    head.append(icon, titleEl, metaEl);
-    summary.appendChild(head);
-    details.appendChild(summary);
-
-    const body = document.createElement('div');
-    body.className = 'rgf-type-group-body';
-    const list = createMenuList();
-    list.dataset.rgfSubgroup = key;
-    body.appendChild(list);
-    details.appendChild(body);
-    if (open) details.open = true;
-
-    return { details, summary, titleEl, metaEl, list };
-  }
-
   return {
-    itemSelector: FEED_ITEM_SELECTOR,
     findFeed,
     items,
     toolbarHost,
     currentUser,
     readItem,
-    createPanelHeader,
-    createMenuList,
-    createNativeRow,
-    createTypeGroup,
-    updateRowSelection,
   };
 })();

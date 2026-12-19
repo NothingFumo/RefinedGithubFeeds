@@ -345,6 +345,77 @@ const FilterModel = (() => {
     });
   }
 
+  // 状态 + 快照 -> 所有视图共享的摘要；disabled/suspended/retained 规则只在这里维护。
+  function summary(state, snapshot) {
+    const settings = state || normalize({});
+    const enabled = settings.enabled !== false;
+    const savedConditions = activeConditions({ ...settings, enabled: true });
+    const active = enabled ? savedConditions : [];
+    const info = snapshot || {};
+    const hiddenCount = Number.isFinite(info.hiddenCount) ? info.hiddenCount : 0;
+    const suspended = !!info.suspended;
+    const unknownCount = (info.unrecognized || [])
+      .reduce((sum, entry) => sum + (Number.isFinite(entry.count) ? entry.count : 0), 0);
+
+    let toolbarStatus = '暂无隐藏';
+    if (!enabled) toolbarStatus = '已停用';
+    else if (suspended) toolbarStatus = `临时显示中 · 将隐藏 ${hiddenCount} 条`;
+    else if (hiddenCount > 0) toolbarStatus = `已隐藏 ${hiddenCount} 条`;
+
+    let toolbarMeta = '';
+    if (!enabled) {
+      if (savedConditions.length > 0) toolbarMeta = `已保存 ${savedConditions.length} 项条件`;
+    } else if (unknownCount > 0) {
+      toolbarMeta = `未识别 ${unknownCount} 条`;
+    }
+
+    let drawerSummary = '暂无隐藏动态';
+    if (!enabled) {
+      drawerSummary = savedConditions.length > 0
+        ? `本地过滤已停用 · 已保存 ${savedConditions.length} 项条件`
+        : '本地过滤已停用';
+    } else if (suspended) {
+      drawerSummary = `临时显示全部 · 将隐藏 ${hiddenCount} 条`;
+    } else if (hiddenCount > 0) {
+      drawerSummary = `已隐藏 ${hiddenCount} 条动态`;
+    }
+
+    const diagnostics = unknownCount > 0
+      ? `未识别 ${unknownCount} 条事件类型（不参与本地过滤）`
+      : '';
+
+    let popupTitle = '暂无生效条件';
+    if (!enabled) {
+      popupTitle = savedConditions.length > 0
+        ? `本地过滤已停用 · 已保存 ${savedConditions.length} 项条件`
+        : '本地过滤已停用';
+    } else if (savedConditions.length > 0) {
+      popupTitle = `当前生效 ${savedConditions.length} 项条件`;
+    }
+
+    return {
+      enabled,
+      suspended,
+      hiddenCount,
+      unknownCount,
+      toolbar: {
+        status: toolbarStatus,
+        meta: toolbarMeta,
+        conditions: active,
+      },
+      drawer: {
+        summary: drawerSummary,
+        diagnostics,
+        canClear: savedConditions.length > 0,
+      },
+      popup: {
+        title: popupTitle,
+        conditions: savedConditions,
+        canClear: savedConditions.length > 0,
+      },
+    };
+  }
+
   // ---- 分类检索：所有检索词都从 Taxonomy 结构化字段与维度语义派生 ----
   function normalizeSearchText(value) {
     return String(value == null ? '' : value)
@@ -421,30 +492,20 @@ const FilterModel = (() => {
 
   function makeDescendantRow({
     key,
-    name,
-    iconKey,
     label,
     resultLabel,
     desc,
     checked,
-    inputType,
-    inputName,
-    dataset,
     selection,
     searchTerms,
   }) {
     return {
       kind: 'row',
       key,
-      name,
-      iconKey,
       label,
       resultLabel: resultLabel || label,
       desc,
       checked,
-      inputType: inputType || 'checkbox',
-      inputName,
-      dataset,
       selection,
       search: makeSearch(searchTerms),
     };
@@ -457,23 +518,18 @@ const FilterModel = (() => {
     const groups = [];
 
     const roleOptions = [
-      ['all', '全部角色', 'people', '显示所有发起者的动态'],
-      ['self', '只看我自己的动态', 'personFill', '仅显示你本人发起的动态'],
-      ['orgs', '只看组织的动态', 'organization', '仅显示组织账号发起的动态'],
-      ['users', '只看其他用户的动态', 'person', '仅显示其他普通用户发起的动态'],
+      ['all', '全部角色', '显示所有发起者的动态'],
+      ['self', '只看我自己的动态', '仅显示你本人发起的动态'],
+      ['orgs', '只看组织的动态', '仅显示组织账号发起的动态'],
+      ['users', '只看其他用户的动态', '仅显示其他普通用户发起的动态'],
     ];
-    const roleRows = roleOptions.map(([mode, label, iconKey, desc]) => {
+    const roleRows = roleOptions.map(([mode, label, desc]) => {
       const checked = settings.scope.roleMode === mode;
       return makeDescendantRow({
         key: 'rgf-role-' + mode,
-        name: 'rgf-role-' + mode,
-        iconKey,
         label,
         desc,
         checked,
-        inputType: 'radio',
-        inputName: 'rgf-role-mode',
-        dataset: { roleMode: mode },
         selection: { dim: 'roleMode', value: mode },
         searchTerms: [
           label,
@@ -488,12 +544,9 @@ const FilterModel = (() => {
     const onlyMyReposChecked = !!settings.scope.onlyMyRepos;
     roleRows.push(makeDescendantRow({
       key: 'rgf-my-repos',
-      name: 'rgf-my-repos',
-      iconKey: 'repo',
       label: '只看我仓库的动态',
       desc: '仅显示与你仓库相关的动态',
       checked: onlyMyReposChecked,
-      dataset: { scope: 'onlyMyRepos' },
       selection: { dim: 'onlyMyRepos', value: true },
       searchTerms: [
         '只看我仓库的动态',
@@ -521,12 +574,9 @@ const FilterModel = (() => {
       const checked = settings.sections[name] !== false;
       return makeDescendantRow({
         key: 'rgf-section-' + name,
-        name: 'rgf-section-' + name,
-        iconKey: def.icon,
         label: name,
         desc: def.desc,
         checked,
-        dataset: { section: name },
         selection: { dim: 'section', value: name },
         searchTerms: [
           name,
@@ -553,13 +603,10 @@ const FilterModel = (() => {
           const checked = settings.cardTypes[card.type] !== false;
           return makeDescendantRow({
             key: card.type,
-            name: card.type,
-            iconKey: card.icon,
             label: actionInfo.split ? card.shortLabel : card.label,
             resultLabel: card.label,
             desc: actionInfo.split ? undefined : card.desc,
             checked,
-            dataset: { eventKey: card.type },
             selection: { dim: 'cardType', value: card.type },
             searchTerms: [
               ...(card.searchTerms || []),
@@ -577,11 +624,9 @@ const FilterModel = (() => {
           nodes.push({
             kind: 'typeGroup',
             key: 'type-group:' + actionInfo.key,
-            name: 'rgf-type-group-' + actionInfo.key,
             parentKey: actionInfo.key,
             title: actionInfo.title,
             desc: actionInfo.desc,
-            iconKey: actionInfo.icon,
             total: childRows.length,
             hiddenCount: childRows.filter((row) => !row.checked).length,
             children: childRows,
@@ -610,12 +655,9 @@ const FilterModel = (() => {
         const checked = !listHas(value, settings.blockedActors);
         return makeDescendantRow({
           key: 'rgf-actor-' + value,
-          name: 'rgf-actor-' + value,
-          iconKey: 'person',
           label: '@' + value,
           desc: undefined,
           checked,
-          dataset: { actor: value },
           selection: { dim: 'actor', value },
           searchTerms: [
             '@' + value,
@@ -639,12 +681,9 @@ const FilterModel = (() => {
         const checked = !listHas(value, settings.blockedRepos);
         return makeDescendantRow({
           key: 'rgf-repo-' + value,
-          name: 'rgf-repo-' + value,
-          iconKey: 'repo',
           label: value,
           desc: undefined,
           checked,
-          dataset: { repo: value },
           selection: { dim: 'repo', value },
           searchTerms: [
             value,
@@ -710,7 +749,7 @@ const FilterModel = (() => {
     applyQuick,
     undoQuick,
     applySelection,
-    activeConditions,
+    summary,
     clearConditions,
     panelGroups,
     panelView,
