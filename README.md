@@ -38,7 +38,8 @@ python tools/make_icons.py
 node tools/test_engine.js
 
 # 端到端夹具：无头浏览器直接加载，结果写入 #rgf-e2e-result
-chrome --headless=new --disable-gpu --virtual-time-budget=15000 \
+# 页面复刻、chrome 存储桩、等待与结果聚合由 tools/e2e_harness.js 提供
+chrome --headless=new --disable-gpu --virtual-time-budget=20000 \
   --dump-dom "file:///<仓库根>/tools/e2e_newfeed_fixture.html" | grep -A 220 rgf-e2e-result
 ```
 

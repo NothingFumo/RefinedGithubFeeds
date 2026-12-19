@@ -60,6 +60,10 @@ _Avoid_: 原生分组映射
 不在扩展内做本地过滤、完全由 GitHub 服务端处理的原生分组；当前为 Sponsors 与 StarredRelationships，扩展不改写其勾选状态。
 _Avoid_: 忽略分组、未支持分组
 
+**本地过滤维度（Local Filter Dimension）**:
+扩展在本地裁决中使用的全部维度，包括事件类型、展示分组、角色范围、只看我仓库、屏蔽发起者与屏蔽仓库；与 GitHub 原生分组相互独立。
+_Avoid_: 过滤规则、filter fields
+
 **角色范围（Role Scope）**:
 扩展新增的过滤维度，单选切换只看哪类发起者的动态，与原生分组过滤叠加；无发起者的条目不受角色范围影响。
 _Avoid_: 发起者过滤、actor filter

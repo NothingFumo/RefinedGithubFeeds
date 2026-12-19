@@ -15,5 +15,5 @@
 ## Consequences
 
 - dashboard 旧动态流不受支持。
-- 页面结构变化集中在一个 module；新增页面需要新增 surface，而不是继续堆选择器。
+- 页面结构变化集中在一个 module；新增页面需要新增 surface，而不是继续堆选择器（条目信号与原生面板标记由 ADR-0007 进一步收进 `FeedSurface`）。
 - 测试夹具必须复刻新版 `/feed` 的容器、面板与卡片结构。
