@@ -9,11 +9,13 @@ let state = null;
 let suspended = false;       // 临时撤销：本页生效，刷新即失效
 let lastMainExcluded = null; // 分组发布体继承主卡裁决
 let lastFeedRoot = null;
+let lastUnrecognizedSignature = null;
 
-// 本页识别到的维度值与隐藏摘要：Filter 面板注入区块直接读取，保持实时对应。
+// 本页识别到的维度值、未识别诊断与隐藏摘要：Filter 面板注入区块直接读取，保持实时对应。
 const FeedFacets = {
   actors: [],
   repos: [],
+  unrecognized: [],
   hiddenCount: 0,
   suspended: false,
   enabled: true,
@@ -59,8 +61,8 @@ function collectFacetValues(parsed, key) {
   const seen = new Set();
   const out = [];
   for (const { item } of parsed) {
-    // 分组发布体没有自己的发起者标记，正文里的 hovercard 可能是无关机器人。
-    if (key === 'actor' && (item.cardSubPosition ?? 0) > 0) continue;
+    // 子卡不单独成为筛选对象，其维度值属于顶层条目。
+    if ((item.cardSubPosition ?? 0) > 0) continue;
     const value = item[key];
     if (!value) continue;
     const lower = String(value).toLowerCase();
@@ -71,6 +73,27 @@ function collectFacetValues(parsed, key) {
   return out;
 }
 
+function collectUnrecognized(parsed) {
+  const counts = new Map();
+  for (const { item } of parsed) {
+    if ((item.cardSubPosition ?? 0) > 0) continue;
+    if (typeDef(item.eventKey)) continue;
+    const key = item.eventKey || '(none)';
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return [...counts.entries()].map(([key, count]) => ({ key, count }));
+}
+
+function logUnrecognized(list) {
+  const signature = list.map(({ key, count }) => `${key}×${count}`).join('|');
+  if (signature === lastUnrecognizedSignature) return;
+  lastUnrecognizedSignature = signature;
+  if (list.length === 0) return;
+  const total = list.reduce((sum, entry) => sum + entry.count, 0);
+  const details = list.map(({ key, count }) => `${key}×${count}`).join('、');
+  console.info(`[RefinedGithubFeeds] 本页未识别事件类型 ${total} 条：${details}`);
+}
+
 // ---- 过滤主流程 ----
 function applyFilter() {
   const feed = FeedSurface.findFeed();
@@ -78,12 +101,14 @@ function applyFilter() {
   if (feed !== lastFeedRoot) {
     lastFeedRoot = feed;
     lastMainExcluded = null;
+    lastUnrecognizedSignature = null;
   }
 
   const items = FeedSurface.items(feed);
   if (!state || state.enabled === false) {
     lastMainExcluded = null;
     for (const el of items) el.style.removeProperty('display');
+    FeedFacets.unrecognized = [];
     FeedFacets.hiddenCount = 0;
     FeedFacets.suspended = suspended;
     FeedFacets.enabled = false;
@@ -95,37 +120,42 @@ function applyFilter() {
   const me = currentUser();
   const parsed = items.map((el) => ({ el, item: extractItem(el, me) }));
 
-  // 分组发布的正文预览卡（card_sub_position > 0）没有自己的发起者标记，
-  // 裁决继承其主卡；lastMainExcluded 跨批次保留，兼容主卡与预览卡被分页拆开。
+  // 分组发布的正文预览卡（card_sub_position > 0）是子卡，裁决继承其顶层条目；
+  // lastMainExcluded 跨批次保留，兼容主卡与预览卡被分页拆开。
   let mainExcluded = lastMainExcluded;
   const results = parsed.map(({ el, item }) => {
+    const isSub = (item.cardSubPosition ?? 0) > 0;
     let excluded;
-    if ((item.cardSubPosition ?? 0) > 0 && mainExcluded !== null) {
+    if (isSub && mainExcluded !== null) {
       excluded = mainExcluded;
     } else {
       excluded = decide(item, state);
-      mainExcluded = excluded;
+      if (!isSub) mainExcluded = excluded;
     }
-    return { el, item, hidden: excluded && !suspended, wouldHide: excluded };
+    return { el, item, topLevel: !isSub, hidden: excluded && !suspended, wouldHide: excluded };
   });
   lastMainExcluded = mainExcluded;
 
-  const hiddenCount = results.filter((r) => r.hidden).length;
+  // 隐藏计数只按顶层条目统计：分组卡与子卡合计 1 条，预览体不额外计数。
+  const hiddenCount = results.filter((r) => r.topLevel && r.hidden).length;
   const badgeCount = suspended
-    ? results.filter((r) => r.wouldHide).length
+    ? results.filter((r) => r.topLevel && r.wouldHide).length
     : hiddenCount;
 
-  for (const { el, item, hidden } of results) {
+  for (const { el, item, topLevel, hidden } of results) {
     el.style.setProperty('display', hidden ? 'none' : '', 'important');
-    attachQuickButtons(el, item);
+    if (topLevel) attachQuickButtons(el, item);
   }
 
+  const unrecognized = collectUnrecognized(parsed);
   FeedFacets.actors = collectFacetValues(parsed, 'actor');
   FeedFacets.repos = collectFacetValues(parsed, 'repo');
+  FeedFacets.unrecognized = unrecognized;
   FeedFacets.hiddenCount = badgeCount;
   FeedFacets.suspended = suspended;
   FeedFacets.enabled = true;
 
+  logUnrecognized(unrecognized);
   updateBadge(badgeCount);
   notifyPanel();
 }
@@ -160,9 +190,10 @@ ${FeedSurface.itemSelector}:hover .${BTN_CLASS} { display: flex; }
 
 function quickActionsFor(item) {
   const actions = [];
-  if (item.cardType && typeDef(item.cardType)) actions.push({ dim: 'type', value: item.cardType });
-  const isSub = (item.cardSubPosition ?? 0) > 0;
-  if (!isSub && item.actor) actions.push({ dim: 'actor', value: item.actor });
+  if (item.eventKey && typeDef(item.eventKey)) {
+    actions.push({ dim: 'type', value: item.eventKey });
+  }
+  if (item.actor) actions.push({ dim: 'actor', value: item.actor });
   if (item.repo) actions.push({ dim: 'repo', value: item.repo });
   return actions;
 }

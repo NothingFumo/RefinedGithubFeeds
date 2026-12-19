@@ -17,8 +17,11 @@ const FeedSurface = {
     return null;
   },
 
+  // 顶层条目：排除嵌套在另一条 article 里的分组卡子卡，由外层条目统一承载。
   items(feed) {
-    return feed ? [...feed.querySelectorAll(FEED_ITEM_SELECTOR)] : [];
+    if (!feed) return [];
+    return [...feed.querySelectorAll(FEED_ITEM_SELECTOR)]
+      .filter((el) => !el.parentElement?.closest(FEED_ITEM_SELECTOR));
   },
 
   badgeHost(feed) {

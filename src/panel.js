@@ -160,7 +160,7 @@ function buildTypeSections(section, state) {
       const input = document.createElement('input');
       input.type = 'checkbox';
       input.checked = state.cardTypes[card.type] !== false;
-      input.dataset.cardType = card.type;
+      input.dataset.eventKey = card.type;
       input.addEventListener('change', async () => {
         await Settings.patch({
           cardTypes: { ...Settings.get().cardTypes, [card.type]: input.checked },
@@ -298,9 +298,14 @@ function panelSummaryText() {
   const facets = typeof FeedFacets !== 'undefined' ? FeedFacets : null;
   if (!facets) return '暂无隐藏动态';
   if (!facets.enabled) return '扩展已停用 · 全部条目显示';
-  if (facets.suspended) return `已临时撤销过滤 · 将隐藏 ${facets.hiddenCount} 条`;
-  if (facets.hiddenCount > 0) return `本地已隐藏 ${facets.hiddenCount} 条动态`;
-  return '暂无隐藏动态';
+  const base = facets.suspended
+    ? `已临时撤销过滤 · 将隐藏 ${facets.hiddenCount} 条`
+    : facets.hiddenCount > 0
+      ? `本地已隐藏 ${facets.hiddenCount} 条动态`
+      : '暂无隐藏动态';
+  const unknownTotal = (facets.unrecognized || [])
+    .reduce((sum, entry) => sum + (entry.count || 0), 0);
+  return unknownTotal > 0 ? `${base} · 未识别 ${unknownTotal} 条` : base;
 }
 
 function buildBlock(state) {
@@ -385,8 +390,8 @@ function syncPanelState(state) {
     input.checked = (state.sections || {})[input.dataset.section] !== false;
     updateRow(input);
   }
-  for (const input of block.querySelectorAll('input[data-card-type]')) {
-    input.checked = state.cardTypes[input.dataset.cardType] !== false;
+  for (const input of block.querySelectorAll('input[data-event-key]')) {
+    input.checked = state.cardTypes[input.dataset.eventKey] !== false;
     updateRow(input);
   }
   syncFacetRows(block, 'actor', state);
