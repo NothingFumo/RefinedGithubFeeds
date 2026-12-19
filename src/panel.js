@@ -86,6 +86,12 @@
     summary.textContent = summaryText(snapshot);
     block.appendChild(summary);
 
+    const hiddenSummary = document.createElement('p');
+    hiddenSummary.className = 'small color-fg-muted mt-1 rgf-hidden-summary';
+    hiddenSummary.dataset.rgfHiddenSummary = 'true';
+    hiddenSummary.hidden = true;
+    block.appendChild(hiddenSummary);
+
     const section = document.createElement('div');
     section.className = 'rgf-subfilters';
     block.appendChild(section);
@@ -97,6 +103,19 @@
     if (summary) {
       const text = summaryText(snapshot);
       if (summary.textContent !== text) summary.textContent = text;
+    }
+
+    const hiddenSummary = block.querySelector('[data-rgf-hidden-summary]');
+    if (hiddenSummary) {
+      const conditions = snapshot.enabled ? FilterModel.hiddenConditions(snapshot.state) : [];
+      if (conditions.length === 0) {
+        hiddenSummary.hidden = true;
+        hiddenSummary.textContent = '';
+      } else {
+        hiddenSummary.hidden = false;
+        const text = `隐藏条件：${conditions.map((entry) => entry.label).join('、')}`;
+        if (hiddenSummary.textContent !== text) hiddenSummary.textContent = text;
+      }
     }
 
     const container = block.querySelector('.rgf-subfilters');

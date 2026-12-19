@@ -17,7 +17,110 @@
   color: var(--color-accent-fg, #0969da);
   border-color: var(--color-accent-emphasis, #0969da);
 }
+.rgf-badge:focus-visible {
+  outline: 2px solid var(--color-accent-emphasis, #0969da);
+  outline-offset: 2px;
+}
 .rgf-badge--off {
   opacity: 0.6;
   cursor: default;
+}
+
+/* 隐藏摘要弹出层（角标悬停或聚焦） */
+.rgf-hidden-popover {
+  position: fixed;
+  z-index: 2147483646;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-fg-default, #1f2328);
+  background: var(--color-canvas-overlay, #ffffff);
+  border: 1px solid var(--color-border-default, #d1d9e0);
+  box-shadow: 0 8px 24px rgba(31, 35, 40, 0.15);
+  pointer-events: none;
+}
+.rgf-hidden-popover[hidden] {
+  display: none;
+}
+.rgf-hidden-popover-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.rgf-hidden-popover-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rgf-hidden-popover-list li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rgf-hidden-popover-list li + li {
+  margin-top: 2px;
+}
+.rgf-hidden-popover-empty {
+  color: var(--color-fg-muted, #59636e);
+}
+
+/* 面板摘要中的紧凑隐藏条件列表 */
+.rgf-hidden-summary {
+  word-break: break-word;
+}
+
+/* 即时提示 toast */
+.rgf-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color-fg-default, #1f2328);
+  background: var(--color-canvas-overlay, #ffffff);
+  border: 1px solid var(--color-border-default, #d1d9e0);
+  box-shadow: 0 8px 24px rgba(31, 35, 40, 0.18);
+}
+.rgf-toast-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+.rgf-toast-btn {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--color-accent-emphasis, #0969da);
+  background: var(--color-accent-emphasis, #0969da);
+  color: #ffffff;
+}
+.rgf-toast-btn:hover {
+  filter: brightness(1.08);
+}
+.rgf-toast-close {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-fg-muted, #59636e);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.rgf-toast-close:hover {
+  color: var(--color-fg-default, #1f2328);
+  background: var(--color-canvas-subtle, #f6f8fa);
 }

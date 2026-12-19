@@ -4,7 +4,7 @@
 'use strict';
 
 const FilterRuntime = (() => {
-  const OWN_SELECTOR = '#rgf-badge, .rgf-quick-btn, .rgf-filter-block';
+  const OWN_SELECTOR = '#rgf-badge, #rgf-hidden-popover, #rgf-toast, .rgf-quick-btn, .rgf-filter-block';
 
   let started = false;
   let snapshot = null;
@@ -182,7 +182,10 @@ const FilterRuntime = (() => {
     if (mutation.removedNodes.length > 0) return false;
     if (mutation.addedNodes.length > 0) {
       return [...mutation.addedNodes].every((node) => node instanceof Element
-        && (node.id === 'rgf-badge' || node.matches('.rgf-quick-btn, .rgf-filter-block, hr[data-rgf-sep]')));
+        && (node.id === 'rgf-badge'
+          || node.id === 'rgf-hidden-popover'
+          || node.id === 'rgf-toast'
+          || node.matches('.rgf-quick-btn, .rgf-filter-block, hr[data-rgf-sep]')));
     }
     return false;
   }
@@ -236,8 +239,38 @@ const FilterRuntime = (() => {
     await Settings.patch(patch);
   }
 
+  function countNewlyHidden(beforeState, afterState) {
+    if (!snapshot || !snapshot.feedFound || !snapshot.enabled) return 0;
+    let count = 0;
+    for (const result of snapshot.results) {
+      if (!result.topLevel || !result.item) continue;
+      if (!Shared.decide(result.item, beforeState) && Shared.decide(result.item, afterState)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
   async function toggleQuick(dim, value) {
-    const patch = FilterModel.applyQuick(Settings.get(), dim, value);
+    const before = Settings.get();
+    const patch = FilterModel.applyQuick(before, dim, value);
+    if (!patch || Object.keys(patch).length === 0) return null;
+    const after = FilterModel.merge(before, patch);
+    const hidden = FilterModel.isQuickHidden(dim, value, after);
+    const newlyHidden = hidden ? countNewlyHidden(before, after) : 0;
+    suspended = false;
+    await Settings.patch(patch);
+    return {
+      dim,
+      value,
+      hidden,
+      newlyHidden,
+      targetLabel: FilterModel.quickActionTargetLabel(dim, value),
+    };
+  }
+
+  async function undoQuickAction(dim, value) {
+    const patch = FilterModel.undoQuick(Settings.get(), dim, value);
     if (!patch || Object.keys(patch).length === 0) return;
     suspended = false;
     await Settings.patch(patch);
@@ -250,5 +283,6 @@ const FilterRuntime = (() => {
     setEnabled,
     setSelection,
     toggleQuick,
+    undoQuickAction,
   };
 })();

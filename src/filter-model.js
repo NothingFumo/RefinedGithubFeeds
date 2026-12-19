@@ -5,6 +5,7 @@
 
 const FilterModel = (() => {
   const ROLE_MODES = ['all', 'self', 'orgs', 'users'];
+  const ROLE_SUMMARY_LABELS = { self: '只看自己', orgs: '只看组织', users: '只看其他用户' };
   const FACET_LIMIT = 24;
 
   function normalizeCardTypes(raw) {
@@ -142,6 +143,16 @@ const FilterModel = (() => {
     return '';
   }
 
+  function quickActionTargetLabel(dim, value) {
+    if (dim === 'type') {
+      const def = Taxonomy.typeDef(value);
+      return def ? def.label : value;
+    }
+    if (dim === 'actor') return '@' + value;
+    if (dim === 'repo') return value;
+    return value;
+  }
+
   function quickActions(item, state) {
     const settings = state || normalize({});
     const actions = [];
@@ -198,6 +209,54 @@ const FilterModel = (() => {
     if (dim === 'actor') return applySelection(current, { dim: 'actor', value, checked: hidden });
     if (dim === 'repo') return applySelection(current, { dim: 'repo', value, checked: hidden });
     return {};
+  }
+
+  // 快捷隐藏 toast 的“撤销”只恢复该隐藏条件，不触碰其他维度。
+  function undoQuick(state, dim, value) {
+    const targetDim = dim === 'type' ? 'cardType' : dim;
+    return applySelection(state, { dim: targetDim, value, checked: true });
+  }
+
+  // 隐藏摘要：全部当前生效的本地过滤条件，顺序与筛选面板一致。
+  function hiddenConditions(state) {
+    const settings = state || normalize({});
+    if (settings.enabled === false) return [];
+    const conditions = [];
+    const push = (dim, value, label) => {
+      conditions.push({ key: `${dim}:${value}`, dim, value, label });
+    };
+
+    const roleMode = settings.scope && settings.scope.roleMode;
+    if (roleMode !== 'all' && ROLE_SUMMARY_LABELS[roleMode]) {
+      push('roleMode', roleMode, '角色范围 · ' + ROLE_SUMMARY_LABELS[roleMode]);
+    }
+    if (settings.scope && settings.scope.onlyMyRepos) {
+      push('onlyMyRepos', true, '只看我仓库');
+    }
+    for (const section of Taxonomy.CARD_SECTION_ORDER) {
+      if (settings.sections[section] === false) {
+        push('section', section, '展示大类 · ' + section);
+      }
+    }
+
+    const knownTypes = new Set();
+    for (const card of Taxonomy.CARD_TYPES) {
+      knownTypes.add(card.type);
+      if (settings.cardTypes[card.type] === false) {
+        push('type', card.type, '事件类型 · ' + card.label);
+      }
+    }
+    for (const [type, value] of Object.entries(settings.cardTypes)) {
+      if (knownTypes.has(type) || value !== false) continue;
+      push('type', type, '事件类型 · ' + type);
+    }
+    for (const actor of settings.blockedActors) {
+      push('actor', actor, '发起者 · @' + actor);
+    }
+    for (const repo of settings.blockedRepos) {
+      push('repo', repo, '仓库 · ' + repo);
+    }
+    return conditions;
   }
 
   function desiredFacetValues(kind, discovered, blocked) {
@@ -344,9 +403,13 @@ const FilterModel = (() => {
     normalize,
     merge,
     decide,
+    isQuickHidden,
+    quickActionTargetLabel,
     quickActions,
     applyQuick,
+    undoQuick,
     applySelection,
+    hiddenConditions,
     panelGroups,
   };
 })();
