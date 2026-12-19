@@ -1,5 +1,5 @@
 // RefinedGithubFeeds - 设置持久化 adapter
-// 一个 interface：read / get / patch / subscribe；键名与单飞写入都在这里。
+// 一个 interface：read / get / patch / replace / subscribe；键名与单飞写入都在这里。
 // 状态归一化、旧键迁移与合并由 FilterModel 负责。
 'use strict';
 
@@ -47,8 +47,24 @@ const Settings = (() => {
 
     async function read() {
       if (cache) return cache;
-      cache = fromStorage(await adapter.get());
+      const raw = await adapter.get();
+      const normalized = fromStorage(raw);
+      cache = normalized;
       lastJson = JSON.stringify(cache);
+
+      // 旧版 cardTypes 单键迁移后，把清洗结果写回存储，避免旧键继续残留。
+      const rawCardTypes = raw && typeof raw[STORAGE_KEYS.cardTypes] === 'object' && raw[STORAGE_KEYS.cardTypes] !== null
+        ? raw[STORAGE_KEYS.cardTypes]
+        : {};
+      if (JSON.stringify(rawCardTypes) !== JSON.stringify(normalized.cardTypes)) {
+        queue = queue
+          .then(() => adapter.set(toStorage(normalized)))
+          .catch((error) => {
+            console.error('[RefinedGithubFeeds] legacy settings cleanup failed', error);
+          });
+        await queue;
+      }
+
       if (!legacyCleaned && adapter.removeLegacy) {
         legacyCleaned = true;
         Promise.resolve(adapter.removeLegacy()).catch(() => {});
@@ -63,7 +79,19 @@ const Settings = (() => {
     async function patch(partial) {
       await read();
       const next = FilterModel.merge(cache, partial);
+      return commit(next);
+    }
+
+    // 整态替换：用于清空本地条件等需要真正移除键的场景（patch 只会合并）。
+    async function replace(nextState) {
+      await read();
+      const next = FilterModel.normalize(nextState);
+      return commit(next);
+    }
+
+    async function commit(next) {
       const json = JSON.stringify(next);
+      if (json === lastJson) return next;
       cache = next;
       lastJson = json;
       queue = queue.then(() => adapter.set(toStorage(next)));
@@ -99,7 +127,7 @@ const Settings = (() => {
       });
     }
 
-    return { read, get, patch, subscribe };
+    return { read, get, patch, replace, subscribe };
   }
 
   function chromeAdapter(sync) {
@@ -160,6 +188,9 @@ const Settings = (() => {
     },
     patch(...args) {
       return singleton.patch(...args);
+    },
+    replace(...args) {
+      return singleton.replace(...args);
     },
     subscribe(...args) {
       return singleton.subscribe(...args);

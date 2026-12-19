@@ -4,7 +4,7 @@
 'use strict';
 
 const FilterRuntime = (() => {
-  const OWN_SELECTOR = '#rgf-badge, #rgf-hidden-popover, #rgf-toast, .rgf-quick-btn, .rgf-filter-block';
+  const OWN_SELECTOR = '#rgf-toolbar, #rgf-drawer-backdrop, #rgf-drawer, #rgf-palette, #rgf-toolbar-overflow, #rgf-toast, .rgf-quick-btn';
 
   let started = false;
   let snapshot = null;
@@ -182,10 +182,13 @@ const FilterRuntime = (() => {
     if (mutation.removedNodes.length > 0) return false;
     if (mutation.addedNodes.length > 0) {
       return [...mutation.addedNodes].every((node) => node instanceof Element
-        && (node.id === 'rgf-badge'
-          || node.id === 'rgf-hidden-popover'
+        && (node.id === 'rgf-toolbar'
+          || node.id === 'rgf-drawer-backdrop'
+          || node.id === 'rgf-drawer'
+          || node.id === 'rgf-palette'
+          || node.id === 'rgf-toolbar-overflow'
           || node.id === 'rgf-toast'
-          || node.matches('.rgf-quick-btn, .rgf-filter-block, hr[data-rgf-sep]')));
+          || node.matches('.rgf-quick-btn')));
     }
     return false;
   }
@@ -205,7 +208,9 @@ const FilterRuntime = (() => {
     observePage();
     await Settings.read();
     // subscribe 会立即回调当前缓存，触发首次 publish。
+    // 任意设置变更（包括 popup / storage 同步）都结束临时撤销，使新条件立即生效。
     Settings.subscribe(() => {
+      suspended = false;
       refresh();
     });
   }
@@ -276,6 +281,18 @@ const FilterRuntime = (() => {
     await Settings.patch(patch);
   }
 
+  async function clearConditions() {
+    const before = Settings.get();
+    const next = FilterModel.clearConditions(before);
+    suspended = false;
+    if (JSON.stringify(before) === JSON.stringify(next)) {
+      refresh();
+      return next;
+    }
+    await Settings.replace(next);
+    return next;
+  }
+
   return {
     start,
     subscribe,
@@ -284,5 +301,6 @@ const FilterRuntime = (() => {
     setSelection,
     toggleQuick,
     undoQuickAction,
+    clearConditions,
   };
 })();

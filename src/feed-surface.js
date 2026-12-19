@@ -1,11 +1,10 @@
 // RefinedGithubFeeds - /feed 页面结构（FeedSurface）
-// 深层页面 surface：容器、条目 DOM→纯值信号、筛选面板宿主与原生标记都集中在这里。
+// 深层页面 surface：容器、条目 DOM→纯值信号、工具条宿主与原生标记都集中在这里。
 'use strict';
 
 const FeedSurface = (() => {
   const FEED_ITEM_SELECTOR = 'article.js-feed-item-component';
   const FEED_ROOT_SELECTORS = ['feed-container', '#conduit-feed-frame'];
-  const FEED_FILTER_SELECTOR = 'feed-filter[data-target="feed-container.filter"]';
 
   function normalizeText(value) {
     return (value || '').replace(/\s+/g, ' ').trim();
@@ -33,20 +32,12 @@ const FeedSurface = (() => {
       .filter((el) => !el.parentElement?.closest(FEED_ITEM_SELECTOR));
   }
 
-  function badgeHost(feed) {
+  function toolbarHost(feed) {
     return feed && feed.parentElement ? feed.parentElement : document.querySelector('main');
   }
 
   function currentUser() {
     return document.querySelector('meta[name="user-login"]')?.getAttribute('content') || null;
-  }
-
-  function findPanel() {
-    const filter = document.querySelector(FEED_FILTER_SELECTOR) || document.querySelector('feed-filter');
-    if (!filter) return null;
-    const host = filter.querySelector('.pt-2.overflow-auto')
-      || filter.querySelector('[class*="overflow-auto"]');
-    return host ? { filter, host } : null;
   }
 
   // 读取一条原生 article 的全部原始信号；返回纯值对象，不泄漏 DOM 句柄。
@@ -77,6 +68,28 @@ const FeedSurface = (() => {
     const actorIsOrganization = !!actorEl
       && actorEl.getAttribute('data-hovercard-type') === 'organization';
 
+    // 关注事件的目标用户：优先取标题内除发起者之外的用户/组织 hovercard，
+    // 没有链接时再回退到标题中的 @login 文本；目标缺失由分类层归入兜底细类。
+    let targetUser = null;
+    if (heading) {
+      const userLinks = [...heading.querySelectorAll('a[data-hovercard-type="user"], a[data-hovercard-type="organization"]')];
+      for (const link of userLinks) {
+        const login = loginFromHref(link.getAttribute('href'))
+          || normalizeText(link.textContent).replace(/^@\s*/, '')
+          || null;
+        if (!login) continue;
+        if (actor && login.toLowerCase() === actor.toLowerCase()) continue;
+        targetUser = login;
+        break;
+      }
+      if (!targetUser) {
+        const mention = normalizeText(heading.textContent).match(/@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/);
+        if (mention && (!actor || mention[1].toLowerCase() !== actor.toLowerCase())) {
+          targetUser = mention[1];
+        }
+      }
+    }
+
     let hydroCardType = null;
     let hydroRelationship = null;
     let cardSubPosition = null;
@@ -104,6 +117,7 @@ const FeedSurface = (() => {
     return {
       actor,
       actorIsOrganization,
+      targetUser,
       repo,
       hydroCardType,
       hydroRelationship,
@@ -139,6 +153,21 @@ const FeedSurface = (() => {
     return list;
   }
 
+  function createOcticon({ iconKey, iconPath, className }) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('data-component', 'Octicon');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('data-view-component', 'true');
+    svg.setAttribute('class', className || ('octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2'));
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', iconPath || '');
+    svg.appendChild(path);
+    return svg;
+  }
+
   function createNativeRow({ name, iconKey, iconPath, checked, label, desc, input }) {
     const rowEl = document.createElement('label');
     rowEl.className = 'd-flex pl-0 my-2 tmp-px-3 flex-column flex-items-start text-normal SelectMenu-item js-navigation-item';
@@ -147,18 +176,11 @@ const FeedSurface = (() => {
 
     const head = document.createElement('div');
     head.className = 'd-flex flex-items-center';
-
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('data-component', 'Octicon');
-    svg.setAttribute('height', '16');
-    svg.setAttribute('viewBox', '0 0 16 16');
-    svg.setAttribute('width', '16');
-    svg.setAttribute('data-view-component', 'true');
-    svg.setAttribute('class', 'octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', iconPath || '');
-    svg.appendChild(path);
+    const svg = createOcticon({
+      iconKey,
+      iconPath,
+      className: 'octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2',
+    });
 
     const h5 = document.createElement('h5');
     h5.className = 'd-flex flex-items-center';
@@ -184,17 +206,53 @@ const FeedSurface = (() => {
     if (rowEl) rowEl.dataset.selected = checked ? 'true' : 'false';
   }
 
+  // 可拆分事件类型的父标题：只作折叠/展开入口，不含复选框。
+  function createTypeGroup({ key, title, iconKey, iconPath, metaText, open }) {
+    const details = document.createElement('details');
+    details.className = 'rgf-type-group';
+    details.dataset.rgfTypeGroup = key;
+
+    const summary = document.createElement('summary');
+    summary.className = 'rgf-type-group-summary tmp-px-3';
+    const head = document.createElement('span');
+    head.className = 'rgf-type-group-head';
+    const icon = createOcticon({
+      iconKey,
+      iconPath,
+      className: 'octicon octicon-' + (iconKey || 'person') + ' feed-filter-item-icon color-fg-muted mx-2 tmp-mx-2',
+    });
+    const titleEl = document.createElement('span');
+    titleEl.className = 'rgf-type-group-title';
+    titleEl.textContent = title;
+    const metaEl = document.createElement('span');
+    metaEl.className = 'small color-fg-muted rgf-type-group-meta';
+    metaEl.textContent = metaText || '';
+    head.append(icon, titleEl, metaEl);
+    summary.appendChild(head);
+    details.appendChild(summary);
+
+    const body = document.createElement('div');
+    body.className = 'rgf-type-group-body';
+    const list = createMenuList();
+    list.dataset.rgfSubgroup = key;
+    body.appendChild(list);
+    details.appendChild(body);
+    if (open) details.open = true;
+
+    return { details, summary, titleEl, metaEl, list };
+  }
+
   return {
     itemSelector: FEED_ITEM_SELECTOR,
     findFeed,
     items,
-    badgeHost,
+    toolbarHost,
     currentUser,
-    findPanel,
     readItem,
     createPanelHeader,
     createMenuList,
     createNativeRow,
+    createTypeGroup,
     updateRowSelection,
   };
 })();

@@ -51,7 +51,10 @@ const Shared = (() => {
     const input = signals || {};
     const actor = input.actor || null;
     const repo = input.repo || null;
-    const eventKey = classifyCard({
+    const targetUser = input.targetUser
+      ? String(input.targetUser).trim().replace(/^@\s*/, '').trim() || null
+      : null;
+    const baseEventKey = classifyCard({
       hydroCardType: input.hydroCardType,
       hydroRelationship: input.hydroRelationship,
       text: input.text,
@@ -66,14 +69,25 @@ const Shared = (() => {
         ? 'self'
         : (input.actorIsOrganization ? 'org' : 'user'))
       : null;
+    const targetRole = targetUser && meLogin
+      ? (targetUser.toLowerCase() === meLogin ? 'self' : 'other')
+      : null;
     const inMyRepos = meLogin
       ? !!(repo && repo.toLowerCase().startsWith(meLogin + '/'))
       : null;
+    const eventKey = Taxonomy.resolveTypeKey(baseEventKey, {
+      actorRole,
+      inMyRepos,
+      targetRole,
+    });
 
     return {
       actor,
       actorRole,
+      targetUser,
+      targetRole,
       repo,
+      baseEventKey,
       eventKey,
       cardSubPosition: typeof input.cardSubPosition === 'number' ? input.cardSubPosition : null,
       inMyRepos,
