@@ -231,6 +231,48 @@ check('面板描述：发现项上限 24 且保留已屏蔽项',
   [cappedGroups[5].rows.length, cappedGroups[5].rows.at(-1).dataset.actor],
   [25, 'zzzz']);
 
+// ---- FilterModel：隐藏摘要与快捷撤销 ----
+const summaryState = FilterModel.normalize({
+  scope: { roleMode: 'orgs', onlyMyRepos: true },
+  sections: { '仓库活动': false },
+  cardTypes: { FOLLOW: false, 'SPONSORED_REPOSITORY': false },
+  blockedActors: ['bob', 'zed'],
+  blockedRepos: ['owner/repo'],
+});
+check('隐藏摘要：按 Filter 面板顺序列出全部生效条件',
+  FilterModel.hiddenConditions(summaryState).map((entry) => entry.label),
+  [
+    '角色范围 · 只看组织',
+    '只看我仓库',
+    '展示大类 · 仓库活动',
+    '事件类型 · 关注（FOLLOW）',
+    '事件类型 · SPONSORED_REPOSITORY',
+    '发起者 · @bob',
+    '发起者 · @zed',
+    '仓库 · owner/repo',
+  ]);
+check('隐藏摘要：默认无隐藏条件', FilterModel.hiddenConditions(FilterModel.normalize({})), []);
+check('隐藏摘要：总开关停用时无生效条件', FilterModel.hiddenConditions(FilterModel.normalize({
+  enabled: false,
+  scope: { roleMode: 'users' },
+  blockedActors: ['bob'],
+})), []);
+check('隐藏摘要：未启用维度不入摘要', FilterModel.hiddenConditions(FilterModel.normalize({
+  sections: { '仓库活动': true },
+  cardTypes: { FOLLOW: true },
+})), []);
+check('快捷反馈文案：事件类型用具体标签', FilterModel.quickActionTargetLabel('type', 'STARRED_REPOSITORY'), 'Star（仓库被 star）');
+check('快捷反馈文案：发起者带 @', FilterModel.quickActionTargetLabel('actor', 'bob'), '@bob');
+check('快捷反馈文案：仓库原值', FilterModel.quickActionTargetLabel('repo', 'owner/repo'), 'owner/repo');
+check('快捷隐藏判断', [
+  FilterModel.isQuickHidden('type', 'FOLLOW', { cardTypes: { FOLLOW: false } }),
+  FilterModel.isQuickHidden('actor', 'BOB', { blockedActors: ['bob'] }),
+  FilterModel.isQuickHidden('repo', 'owner/repo', {}),
+], [true, true, false]);
+check('快捷撤销：事件类型恢复勾选', FilterModel.undoQuick(FilterModel.normalize({ cardTypes: { FOLLOW: false } }), 'type', 'FOLLOW'), { cardTypes: { FOLLOW: true } });
+check('快捷撤销：发起者移出屏蔽', FilterModel.undoQuick(FilterModel.normalize({ blockedActors: ['bob', 'carol'] }), 'actor', 'BOB'), { blockedActors: ['carol'] });
+check('快捷撤销：仓库移出屏蔽', FilterModel.undoQuick(FilterModel.normalize({ blockedRepos: ['owner/repo'] }), 'repo', 'Owner/Repo'), { blockedRepos: [] });
+
 // ---- Settings adapter interface ----
 (async () => {
   const memory = Settings.memoryAdapter();

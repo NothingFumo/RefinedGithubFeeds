@@ -482,6 +482,134 @@ E2EHarness.run(async (t) => {
   await t.waitFor(() => allItems.every(visible));
   t.check('加载：清空偏好后顶层条目全部恢复', allItems.every(visible), true);
 
+  // ---- 场景 11：隐藏摘要、角标弹出层与快捷隐藏 toast ----
+  t.check('摘要：初始无隐藏条件', block.querySelector('[data-rgf-hidden-summary]')?.hidden, true);
+  t.check('摘要：初始无 toast', document.querySelector('#rgf-toast'), null);
+  const badgeElNow = document.getElementById('rgf-badge');
+  t.check('摘要：角标可聚焦查看摘要', badgeElNow.getAttribute('tabindex'), '0');
+
+  const mergedToastQuick = document.querySelector('#item-merged .rgf-quick-btn button[data-rgf-dim="type"]');
+  mergedToastQuick.click();
+  await t.waitFor(() => {
+    const el = document.querySelector('#rgf-toast');
+    const summary = block.querySelector('[data-rgf-hidden-summary]');
+    return el
+      && el.querySelector('.rgf-toast-text')?.textContent === '已隐藏：PR 合并（本次 1 条）'
+      && summary && !summary.hidden
+      && summary.textContent === '隐藏条件：事件类型 · PR 合并';
+  });
+  t.check('toast：显示具体隐藏条件与本次条数', document.querySelector('#rgf-toast .rgf-toast-text')?.textContent, '已隐藏：PR 合并（本次 1 条）');
+  t.check('toast：提供撤销与关闭按钮',
+    [...document.querySelectorAll('#rgf-toast [data-rgf-toast]')].map((btn) => btn.dataset.rgfToast),
+    ['undo', 'close']);
+  t.check('摘要：面板摘要行显示隐藏条件', block.querySelector('[data-rgf-hidden-summary]')?.textContent, '隐藏条件：事件类型 · PR 合并');
+
+  badgeElNow.focus();
+  await t.waitFor(() => {
+    const popover = document.querySelector('#rgf-hidden-popover');
+    return popover && !popover.hidden
+      && popover.querySelector('.rgf-hidden-popover-list')?.textContent.includes('事件类型 · PR 合并');
+  });
+  t.check('摘要：角标聚焦弹出隐藏条件列表', document.querySelector('#rgf-hidden-popover')?.hidden, false);
+  t.check('摘要：弹出层标题与列表', [
+    document.querySelector('#rgf-hidden-popover .rgf-hidden-popover-title')?.textContent,
+    [...document.querySelectorAll('#rgf-hidden-popover .rgf-hidden-popover-list li')].map((li) => li.textContent),
+  ], ['当前生效的隐藏条件', ['事件类型 · PR 合并']]);
+  badgeElNow.blur();
+  await t.waitFor(() => document.querySelector('#rgf-hidden-popover')?.hidden === true);
+  t.check('摘要：角标失焦关闭弹出层', document.querySelector('#rgf-hidden-popover')?.hidden, true);
+
+  document.querySelector('#rgf-toast [data-rgf-toast="undo"]').click();
+  await t.waitFor(() => visible('item-merged')
+    && !document.querySelector('#rgf-toast')
+    && block.querySelector('[data-rgf-hidden-summary]')?.hidden === true
+    && block.querySelector('input[data-event-key="MERGED_PULL_REQUEST"]')?.checked === true
+    && mergedToastQuick.textContent === '隐藏此类动态');
+  t.check('toast撤销：恢复条目与面板开关', [
+    visible('item-merged'),
+    block.querySelector('input[data-event-key="MERGED_PULL_REQUEST"]')?.checked,
+    mergedToastQuick.textContent,
+  ], [true, true, '隐藏此类动态']);
+  t.check('toast撤销：关闭提示与隐藏摘要', [
+    !!document.querySelector('#rgf-toast'),
+    block.querySelector('[data-rgf-hidden-summary]')?.hidden,
+  ], [false, true]);
+  t.check('toast撤销：持久化恢复勾选', (await stored('rgf.cardTypes'))?.MERGED_PULL_REQUEST, true);
+
+  const prQuick = document.querySelector('#item-pr .rgf-quick-btn button[data-rgf-dim="type"]');
+  prQuick.click();
+  await t.waitFor(() => document.querySelector('#rgf-toast .rgf-toast-text')?.textContent === '已隐藏：新 PR（本次 1 条）'
+    && !visible('item-pr'));
+  t.check('toast替换：新的快捷隐藏更新提示', document.querySelector('#rgf-toast .rgf-toast-text')?.textContent, '已隐藏：新 PR（本次 1 条）');
+
+  const issueQuick = document.querySelector('#item-issue .rgf-quick-btn button[data-rgf-dim="type"]');
+  issueQuick.click();
+  await t.waitFor(() => document.querySelector('#rgf-toast .rgf-toast-text')?.textContent === '已隐藏：Issue（本次 1 条）'
+    && !visible('item-issue')
+    && document.querySelectorAll('#rgf-toast').length === 1
+    && block.querySelector('[data-rgf-hidden-summary]')?.textContent === '隐藏条件：事件类型 · 新 PR、事件类型 · Issue');
+  t.check('toast替换：旧提示被新提示替换', document.querySelectorAll('#rgf-toast').length, 1);
+  t.check('摘要：多条隐藏条件按面板顺序列出', block.querySelector('[data-rgf-hidden-summary]')?.textContent, '隐藏条件：事件类型 · 新 PR、事件类型 · Issue');
+  badgeElNow.focus();
+  await t.waitFor(() => {
+    const popover = document.querySelector('#rgf-hidden-popover');
+    return popover && !popover.hidden
+      && popover.querySelectorAll('.rgf-hidden-popover-list li').length === 2;
+  });
+  t.check('摘要：弹出层同步多项隐藏条件',
+    [...document.querySelectorAll('#rgf-hidden-popover .rgf-hidden-popover-list li')].map((li) => li.textContent),
+    ['事件类型 · 新 PR', '事件类型 · Issue']);
+  badgeElNow.blur();
+  await t.waitFor(() => document.querySelector('#rgf-hidden-popover')?.hidden === true);
+
+  document.querySelector('#rgf-toast [data-rgf-toast="close"]').click();
+  await t.waitFor(() => !document.querySelector('#rgf-toast'));
+  t.check('toast关闭：手动关闭提示但保留过滤', [
+    !!document.querySelector('#rgf-toast'),
+    visible('item-pr'), visible('item-issue'),
+    block.querySelector('[data-rgf-hidden-summary]')?.textContent,
+  ], [false, false, false, '隐藏条件：事件类型 · 新 PR、事件类型 · Issue']);
+
+  const followDgQuick = document.querySelector('#item-follow-dg .rgf-quick-btn button[data-rgf-dim="type"]');
+  followDgQuick.click();
+  await t.waitFor(() => document.querySelector('#rgf-toast .rgf-toast-text')?.textContent === '已隐藏：关注（FOLLOW）（本次 1 条）'
+    && !visible('item-follow-dg'));
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await t.waitFor(() => !document.querySelector('#rgf-toast'));
+  t.check('toast关闭：Esc 关闭提示但保留过滤', [
+    !!document.querySelector('#rgf-toast'), visible('item-follow-dg'),
+    block.querySelector('[data-rgf-hidden-summary]')?.textContent,
+  ], [false, false, '隐藏条件：事件类型 · 关注（FOLLOW）、事件类型 · 新 PR、事件类型 · Issue']);
+
+  const prRestoreInput = block.querySelector('input[data-event-key="PULL_REQUEST"]');
+  prRestoreInput.checked = true;
+  prRestoreInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await t.waitFor(() => visible('item-pr')
+    && !document.querySelector('#rgf-toast')
+    && block.querySelector('[data-rgf-hidden-summary]')?.textContent === '隐藏条件：事件类型 · 关注（FOLLOW）、事件类型 · Issue');
+  t.check('摘要：面板修改后更新列表', block.querySelector('[data-rgf-hidden-summary]')?.textContent, '隐藏条件：事件类型 · 关注（FOLLOW）、事件类型 · Issue');
+
+  const followRestoreInput = block.querySelector('input[data-event-key="FOLLOW"]');
+  const issueRestoreInput = block.querySelector('input[data-event-key="ISSUE"]');
+  followRestoreInput.checked = true;
+  followRestoreInput.dispatchEvent(new Event('change', { bubbles: true }));
+  issueRestoreInput.checked = true;
+  issueRestoreInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await t.waitFor(() => visible('item-follow-dg') && visible('item-issue')
+    && block.querySelector('[data-rgf-hidden-summary]')?.hidden === true);
+  t.check('摘要：恢复全部条件后隐藏摘要', block.querySelector('[data-rgf-hidden-summary]')?.hidden, true);
+
+  // 旧 toast 失效：面板修改过滤条件后关闭提示
+  const closedQuick = document.querySelector('#item-pr .rgf-quick-btn button[data-rgf-dim="type"]');
+  closedQuick.click();
+  await t.waitFor(() => !!document.querySelector('#rgf-toast') && !visible('item-pr'));
+  const panelPrInput = block.querySelector('input[data-event-key="PULL_REQUEST"]');
+  panelPrInput.checked = true;
+  panelPrInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await t.waitFor(() => visible('item-pr') && !document.querySelector('#rgf-toast'));
+  t.check('toast失效：面板修改过滤条件后旧提示关闭', !!document.querySelector('#rgf-toast'), false);
+  t.check('toast失效：过滤恢复后摘要为空', block.querySelector('[data-rgf-hidden-summary]')?.hidden, true);
+
   // ---- 场景 9：面板状态同步且不重建 ----
   const blockRef = document.querySelector('.rgf-filter-block');
   await setStored({ 'rgf.cardTypes': { FOLLOW: false } });
