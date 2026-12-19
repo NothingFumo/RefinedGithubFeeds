@@ -6,3 +6,14 @@
   font-size: 12px;
   color: var(--color-fg-muted, #59636e);
 }
+
+.rgf-filter-block .rgf-panel-summary {
+  margin: 4px 0 0;
+  font-weight: 500;
+  color: var(--color-fg-default, #1f2328);
+}
+
+.rgf-filter-block .rgf-facet-list {
+  max-height: 240px;
+  overflow-y: auto;
+}

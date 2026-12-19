@@ -290,19 +290,33 @@ RefinedGithubFeeds - 新版 /feed 自断言夹具
   check('扩展初始化（角标出现）', !!ready, true);
 
   // ---- 场景 1：基线 ----
-  await until(() => document.querySelectorAll('.rgf-quick-btn button').length >= 11);
+  await until(() => document.querySelectorAll('.rgf-quick-btn button').length >= 37);
   check('基线：13 个条目全部显示', allItems.every(visible), true);
   check('基线：角标文案', badgeText(), '暂无隐藏动态');
-  check('基线：快捷按钮只挂 taxonomy 类型', document.querySelectorAll('.rgf-quick-btn button').length, 11);
-  check('基线：未知 ANNOUNCEMENT 不提供快捷按钮', !!document.querySelector('#item-announcement .rgf-quick-btn'), false);
+  check('基线：类型快捷按钮 12 个', document.querySelectorAll('.rgf-quick-btn button[data-rgf-dim="type"]').length, 12);
+  check('基线：发起者快捷按钮 12 个（预览体继承主卡）', document.querySelectorAll('.rgf-quick-btn button[data-rgf-dim="actor"]').length, 12);
+  check('基线：仓库快捷按钮 13 个', document.querySelectorAll('.rgf-quick-btn button[data-rgf-dim="repo"]').length, 13);
+  check('基线：公告条目提供类型快捷按钮', document.querySelector('#item-announcement .rgf-quick-btn button[data-rgf-dim="type"]')?.textContent, '隐藏此类动态');
+  check('基线：无类型条目仍提供发起者/仓库按钮', [
+    !!document.querySelector('#item-translated .rgf-quick-btn button[data-rgf-dim="type"]'),
+    !!document.querySelector('#item-translated .rgf-quick-btn button[data-rgf-dim="actor"]'),
+    !!document.querySelector('#item-translated .rgf-quick-btn button[data-rgf-dim="repo"]'),
+  ], [false, true, true]);
 
   const block = await until(() => document.querySelector('#feed-filter-menu feed-filter .pt-2.overflow-auto > .rgf-filter-block'));
   check('面板：注入区块进入新版宿主', !!block, true);
-  check('面板：12 个类型开关', block?.querySelectorAll('input[data-card-type]').length, 12);
+  check('面板：13 个类型开关', block?.querySelectorAll('input[data-card-type]').length, 13);
+  check('面板：3 个事件大类开关', block?.querySelectorAll('input[data-section]').length, 3);
   check('面板：4 个角色单选', block?.querySelectorAll('input[data-role-mode]').length, 4);
   check('面板：只看我仓库开关', block?.querySelectorAll('input[data-scope="onlyMyRepos"]').length, 1);
   check('面板：不再注入原生分组开关', block?.querySelectorAll('input[data-native-group-switch]').length, 0);
-  check('面板：三个类型分组', [...block.querySelectorAll('.rgf-subfilters h5')].map((h) => h.textContent).filter((t) => ['社交动态', '仓库活动', '发现内容'].includes(t)), ['社交动态', '仓库活动', '发现内容']);
+  const groupHeadings = [...block.querySelectorAll('.rgf-subfilters > .tmp-px-3 > h5')].map((h) => h.textContent);
+  check('面板：三个类型分组', groupHeadings.filter((t) => ['社交动态', '仓库活动', '发现内容'].includes(t)), ['社交动态', '仓库活动', '发现内容']);
+  check('面板：区块顺序', groupHeadings, ['角色范围', '事件大类', '社交动态', '仓库活动', '发现内容', '发起者', '仓库']);
+  await until(() => block.querySelectorAll('input[data-actor]').length >= 5 && block.querySelectorAll('input[data-repo]').length >= 8);
+  check('面板：识别到 5 个发起者', [...block.querySelectorAll('input[data-actor]')].map((i) => i.dataset.actor), ['alice', 'acme-org', 'bob', 'carol', 'dave']);
+  check('面板：识别到 8 个仓库', [...block.querySelectorAll('input[data-repo]')].map((i) => i.dataset.repo), ['alice/web-toolkit', 'acme-org/lib', 'other/tool', 'other/toolbox', 'carol/notes', 'carol/new-repo', 'carol/secret', 'dave/announcements']);
+  check('面板：摘要初始文案', block.querySelector('[data-rgf-summary]')?.textContent, '暂无隐藏动态');
   const rect = block.getBoundingClientRect();
   const hostRect = fixture.host.getBoundingClientRect();
   check('面板：区块在宿主内', rect.left >= hostRect.left - 1 && rect.right <= hostRect.right + 1, true);
@@ -368,9 +382,10 @@ RefinedGithubFeeds - 新版 /feed 自断言夹具
     ADDED_TO_LIST: false, FOLLOW: false, CREATED_REPOSITORY: false,
     PRIVATE_TO_PUBLIC_REPOSITORY: false, MERGED_PULL_REQUEST: false,
     RELEASE: false, REPOSITORY_RECOMMENDATION: false, TRENDING_REPOSITORY: false,
+    ANNOUNCEMENT: false,
   } });
   await sleep(300);
-  check('类型：未知 ANNOUNCEMENT 不被误杀', visible('item-announcement'), true);
+  check('类型：公告条目按类型隐藏', visible('item-announcement'), false);
   check('类型：翻译后无类型条目不误杀', visible('item-translated'), true);
   check('类型：无 hydro 的加入 List 归类正确', visible('item-added-dg'), false);
 
@@ -404,13 +419,81 @@ RefinedGithubFeeds - 新版 /feed 自断言夹具
   await chrome.storage.sync.set({ 'rgf.scope': {} });
   await until(() => allItems.every(visible));
 
+  // ---- 场景 5b：事件大类开关（面板 → 条目） ----
+  const sectionInput = block.querySelector('input[data-section="仓库活动"]');
+  sectionInput.checked = false;
+  sectionInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await until(() => !visible('item-merged'));
+  check('大类：仓库活动整组隐藏', [
+    visible('item-merged'), visible('item-pr'), visible('item-issue'),
+    visible('item-release'), visible('item-release-body'), visible('item-public-dg'),
+    visible('item-announcement'),
+  ], [false, false, false, false, false, false, false]);
+  check('大类：社交动态与发现内容保留', [
+    visible('item-starred'), visible('item-follow-dg'), visible('item-created-dg'),
+    visible('item-listed'), visible('item-added-dg'), visible('item-translated'),
+  ], [true, true, true, true, true, true]);
+  check('大类：持久化到 sections', store['rgf.sections'], { '仓库活动': false });
+  check('大类：面板摘要实时更新', /本地已隐藏 7 条动态/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
+  await until(() => /已隐藏 7 条动态/.test(badgeText()));
+
+  sectionInput.checked = true;
+  sectionInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await until(() => allItems.every(visible));
+  check('大类：恢复后全部显示', allItems.every(visible), true);
+  check('大类：摘要恢复', block.querySelector('[data-rgf-summary]')?.textContent, '暂无隐藏动态');
+
+  // ---- 场景 5c：发起者快捷按钮 ↔ 面板实时对应 ----
+  const actorQuick = document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="actor"]');
+  check('发起者：快捷按钮初始文案', actorQuick?.textContent, '隐藏 @bob');
+  actorQuick.click();
+  await until(() => store['rgf.blockedActors']?.includes('bob') && !visible('item-starred'));
+  check('发起者：快捷按钮隐藏条目', visible('item-starred'), false);
+  check('发起者：持久化到 blockedActors', store['rgf.blockedActors'], ['bob']);
+  check('发起者：快捷按钮切换为恢复态', [actorQuick.textContent, actorQuick.getAttribute('aria-pressed')], ['恢复 @bob', 'true']);
+  await until(() => block.querySelector('input[data-actor="bob"]')?.checked === false);
+  check('发起者：面板复选框实时取消勾选', block.querySelector('input[data-actor="bob"]')?.checked, false);
+  check('发起者：面板摘要同步', /本地已隐藏 1 条动态/.test(block.querySelector('[data-rgf-summary]')?.textContent), true);
+
+  const bobInput = block.querySelector('input[data-actor="bob"]');
+  bobInput.checked = true;
+  bobInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await until(() => visible('item-starred') && store['rgf.blockedActors']?.length === 0);
+  check('发起者：面板恢复后条目显示', visible('item-starred'), true);
+  check('发起者：快捷按钮实时回到隐藏态', [actorQuick.textContent, actorQuick.getAttribute('aria-pressed')], ['隐藏 @bob', 'false']);
+  check('发起者：面板复选框保持勾选', block.querySelector('input[data-actor="bob"]').checked, true);
+
+  // ---- 场景 5d：仓库快捷按钮 ↔ 面板实时对应 ----
+  const repoQuick = document.querySelector('#item-created-dg .rgf-quick-btn button[data-rgf-dim="repo"]');
+  check('仓库：快捷按钮初始文案', repoQuick?.textContent, '隐藏此仓库');
+  repoQuick.click();
+  await until(() => store['rgf.blockedRepos']?.includes('carol/new-repo') && !visible('item-created-dg'));
+  check('仓库：快捷按钮隐藏条目', visible('item-created-dg'), false);
+  check('仓库：同发起者其他仓库不受影响', visible('item-follow-dg'), true);
+  check('仓库：持久化到 blockedRepos', store['rgf.blockedRepos'], ['carol/new-repo']);
+  await until(() => block.querySelector('input[data-repo="carol/new-repo"]')?.checked === false);
+  check('仓库：面板复选框实时取消勾选', block.querySelector('input[data-repo="carol/new-repo"]')?.checked, false);
+  check('仓库：快捷按钮切换为恢复态', [repoQuick.textContent, repoQuick.getAttribute('aria-pressed')], ['恢复此仓库', 'true']);
+
+  const repoInput = block.querySelector('input[data-repo="carol/new-repo"]');
+  repoInput.checked = true;
+  repoInput.dispatchEvent(new Event('change', { bubbles: true }));
+  await until(() => visible('item-created-dg') && store['rgf.blockedRepos']?.length === 0);
+  check('仓库：面板恢复后条目显示', visible('item-created-dg'), true);
+  check('仓库：快捷按钮实时回到隐藏态', [repoQuick.textContent, repoQuick.getAttribute('aria-pressed')], ['隐藏此仓库', 'false']);
+
   // ---- 场景 6：快捷按钮 ----
-  document.querySelector('#item-starred .rgf-quick-btn button').click();
+  document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="type"]').click();
   await until(() => store['rgf.cardTypes']?.STARRED_REPOSITORY === false);
   await until(() => !visible('item-starred'));
   check('快捷：Star 持久化', store['rgf.cardTypes']?.STARRED_REPOSITORY, false);
   check('快捷：条目即时隐藏', visible('item-starred'), false);
   check('快捷：面板开关镜像', document.querySelector('.rgf-filter-block input[data-card-type="STARRED_REPOSITORY"]').checked, false);
+  check('快捷：按钮切换为恢复态', [
+    document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="type"]').textContent,
+    document.querySelector('#item-starred .rgf-quick-btn button[data-rgf-dim="type"]').getAttribute('aria-pressed'),
+  ], ['恢复此类动态', 'true']);
+  check('快捷：面板摘要镜像', /本地已隐藏 1 条动态/.test(document.querySelector('.rgf-panel-summary')?.textContent), true);
   check('快捷：不改写原生复选框', starsInput.checked, true);
 
   // ---- 场景 7：角标临时撤销 ----
@@ -418,6 +501,7 @@ RefinedGithubFeeds - 新版 /feed 自断言夹具
   await until(() => visible('item-starred'));
   check('撤销：条目恢复显示', visible('item-starred'), true);
   check('撤销：角标展示将隐藏数', /隐藏计数/.test(badgeText()), true);
+  check('撤销：面板摘要展示将隐藏数', /已临时撤销过滤 · 将隐藏 1 条/.test(document.querySelector('.rgf-panel-summary')?.textContent), true);
   document.getElementById('rgf-badge').click();
   await until(() => !visible('item-starred'));
 

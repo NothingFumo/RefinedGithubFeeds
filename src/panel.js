@@ -1,13 +1,14 @@
 // RefinedGithubFeeds - 原生筛选面板注入区块
-// 只注入角色范围与细粒度类型；原生分组保持不动，由 GitHub 负责服务端过滤。
+// 只注入角色范围、事件大类、细粒度类型与发起者/仓库屏蔽；原生分组保持不动。
 'use strict';
 
 const BLOCK_CLASS = 'rgf-filter-block';
 const BLOCK_SELECTOR = '.' + BLOCK_CLASS;
+const FACET_LIMIT = 24;
 
 let injecting = false;
 
-// 完全仿原生面板行：图标 + 标题 + 描述；不挂 data-action，避免被 Catalyst 接管。
+// 完全仿原生面板行：图标 + 标题（+ 可选描述）；不挂 data-action，避免被 Catalyst 接管。
 function makeNativeRow({ name, iconKey, checked, label, desc, input }) {
   const rowEl = document.createElement('label');
   rowEl.className = 'd-flex pl-0 my-2 tmp-px-3 flex-column flex-items-start text-normal SelectMenu-item js-navigation-item';
@@ -34,16 +35,18 @@ function makeNativeRow({ name, iconKey, checked, label, desc, input }) {
   h5.textContent = label;
 
   head.append(input, svg, h5);
+  rowEl.appendChild(head);
 
-  const descWrap = document.createElement('div');
-  descWrap.className = 'd-flex flex-column';
-  const span = document.createElement('span');
-  span.className = 'small color-fg-muted mt-1';
-  span.style.marginLeft = '21px';
-  span.textContent = desc;
-  descWrap.appendChild(span);
-
-  rowEl.append(head, descWrap);
+  if (desc) {
+    const descWrap = document.createElement('div');
+    descWrap.className = 'd-flex flex-column';
+    const span = document.createElement('span');
+    span.className = 'small color-fg-muted mt-1';
+    span.style.marginLeft = '21px';
+    span.textContent = desc;
+    descWrap.appendChild(span);
+    rowEl.appendChild(descWrap);
+  }
   return rowEl;
 }
 
@@ -63,12 +66,17 @@ function makeHeader(title, note) {
   return head;
 }
 
-function buildRoleSection(section, state) {
-  section.appendChild(makeHeader('角色范围', '本地过滤，与 GitHub 原生分组叠加'));
-
+function makeList() {
   const list = document.createElement('div');
   list.className = 'SelectMenu-list SelectMenu-list--borderless';
   list.setAttribute('role', 'menu');
+  return list;
+}
+
+function buildRoleSection(section, state) {
+  section.appendChild(makeHeader('角色范围', '本地过滤，与 GitHub 原生分组叠加'));
+
+  const list = makeList();
 
   const roleOptions = [
     ['all', '全部角色', 'people', '显示所有发起者的动态'],
@@ -117,13 +125,36 @@ function buildRoleSection(section, state) {
   section.appendChild(list);
 }
 
+function buildSectionSection(section, state) {
+  section.appendChild(makeHeader('事件大类', '整组本地隐藏，可与类型开关、角色范围叠加'));
+
+  const list = makeList();
+  for (const name of CARD_SECTION_ORDER) {
+    const def = sectionDef(name) || { icon: 'repo', desc: '' };
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = (state.sections || {})[name] !== false;
+    input.dataset.section = name;
+    input.addEventListener('change', async () => {
+      await Settings.patch({ sections: { [name]: input.checked } });
+    });
+    list.appendChild(makeNativeRow({
+      name: 'rgf-section-' + name,
+      iconKey: def.icon,
+      checked: input.checked,
+      label: name,
+      desc: def.desc,
+      input,
+    }));
+  }
+  section.appendChild(list);
+}
+
 function buildTypeSections(section, state) {
   for (const { section: title, types } of cardTypesBySection()) {
     section.appendChild(makeHeader(title));
 
-    const list = document.createElement('div');
-    list.className = 'SelectMenu-list SelectMenu-list--borderless';
-    list.setAttribute('role', 'menu');
+    const list = makeList();
 
     for (const card of types) {
       const input = document.createElement('input');
@@ -149,17 +180,151 @@ function buildTypeSections(section, state) {
   }
 }
 
+function facetStateKey(kind) {
+  return kind === 'actor' ? 'blockedActors' : 'blockedRepos';
+}
+
+function facetIcon(kind) {
+  return kind === 'actor' ? 'person' : 'repo';
+}
+
+function facetLabel(kind, value) {
+  return kind === 'actor' ? '@' + value : value;
+}
+
+function facetsForKind(kind) {
+  const facets = typeof FeedFacets !== 'undefined' ? FeedFacets : null;
+  if (!facets) return [];
+  return (kind === 'actor' ? facets.actors : facets.repos) || [];
+}
+
+function desiredFacetValues(kind, state) {
+  const blocked = state[facetStateKey(kind)] || [];
+  const discovered = facetsForKind(kind);
+  const out = [];
+  const seen = new Set();
+  const add = (value) => {
+    if (typeof value !== 'string' || !value) return false;
+    const key = value.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    out.push(value);
+    return true;
+  };
+  let discoveredAdded = 0;
+  for (const value of discovered) {
+    if (discoveredAdded >= FACET_LIMIT) break;
+    if (add(value)) discoveredAdded += 1;
+  }
+  // 已屏蔽的项始终保留，即使它已不在当前页的识别结果里，也能在面板里恢复。
+  for (const value of blocked) add(value);
+  return out;
+}
+
+function createFacetRow(kind, value, blocked) {
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = !blocked;
+  if (kind === 'actor') input.dataset.actor = value;
+  else input.dataset.repo = value;
+  input.addEventListener('change', async () => {
+    const current = Settings.get();
+    const key = facetStateKey(kind);
+    const list = current[key] || [];
+    const needle = String(value).toLowerCase();
+    const next = input.checked
+      ? list.filter((entry) => String(entry).toLowerCase() !== needle)
+      : (listHas(value, list) ? list : [...list, value]);
+    await Settings.patch({ [key]: next });
+  });
+  return makeNativeRow({
+    name: 'rgf-' + kind + '-' + value,
+    iconKey: facetIcon(kind),
+    checked: input.checked,
+    label: facetLabel(kind, value),
+    input,
+  });
+}
+
+function syncFacetRows(block, kind, state) {
+  const list = block.querySelector('[data-rgf-facet-list="' + kind + '"]');
+  if (!list) return;
+  const blocked = state[facetStateKey(kind)] || [];
+  const desired = desiredFacetValues(kind, state);
+  const signature = desired
+    .map((value) => (listHas(value, blocked) ? '0' : '1') + ':' + value.toLowerCase())
+    .join('|');
+  if (list.dataset.rgfSignature === signature) return;
+  list.dataset.rgfSignature = signature;
+
+  const selector = kind === 'actor' ? 'input[data-actor]' : 'input[data-repo]';
+  const existing = new Map();
+  for (const input of list.querySelectorAll(selector)) {
+    existing.set(input.dataset[kind].toLowerCase(), input);
+  }
+
+  const desiredKeys = new Set(desired.map((value) => value.toLowerCase()));
+  for (const [key, input] of existing) {
+    if (desiredKeys.has(key)) continue;
+    const row = input.closest('label');
+    if (row) row.remove();
+    existing.delete(key);
+  }
+
+  for (const value of desired) {
+    const key = value.toLowerCase();
+    let input = existing.get(key);
+    if (!input) {
+      const row = createFacetRow(kind, value, listHas(value, blocked));
+      list.appendChild(row);
+      input = row.querySelector('input');
+      existing.set(key, input);
+    } else {
+      input.checked = !listHas(value, blocked);
+      updateRow(input);
+    }
+  }
+}
+
+function buildFacetSection(section, title, note, kind) {
+  section.appendChild(makeHeader(title, note));
+  const list = makeList();
+  list.classList.add('rgf-facet-list');
+  list.dataset.rgfFacetList = kind;
+  section.appendChild(list);
+}
+
+function panelSummaryText() {
+  const facets = typeof FeedFacets !== 'undefined' ? FeedFacets : null;
+  if (!facets) return '暂无隐藏动态';
+  if (!facets.enabled) return '扩展已停用 · 全部条目显示';
+  if (facets.suspended) return `已临时撤销过滤 · 将隐藏 ${facets.hiddenCount} 条`;
+  if (facets.hiddenCount > 0) return `本地已隐藏 ${facets.hiddenCount} 条动态`;
+  return '暂无隐藏动态';
+}
+
 function buildBlock(state) {
   const block = document.createElement('div');
   block.className = `${BLOCK_CLASS} tmp-px-3 mt-2`;
+
+  const summary = document.createElement('p');
+  summary.className = 'small color-fg-muted mt-1 rgf-panel-summary';
+  summary.dataset.rgfSummary = 'true';
+  summary.textContent = panelSummaryText();
+  block.appendChild(summary);
 
   const section = document.createElement('div');
   section.className = 'rgf-subfilters';
 
   buildRoleSection(section, state);
+  buildSectionSection(section, state);
   buildTypeSections(section, state);
+  buildFacetSection(section, '发起者', '取消勾选即隐藏该发起者的动态', 'actor');
+  buildFacetSection(section, '仓库', '取消勾选即隐藏该仓库的动态', 'repo');
 
   block.appendChild(section);
+  syncFacetRows(block, 'actor', state);
+  syncFacetRows(block, 'repo', state);
   return block;
 }
 
@@ -182,6 +347,26 @@ function updateRow(input) {
   if (row) row.dataset.selected = input.checked ? 'true' : 'false';
 }
 
+function syncPanelSummary() {
+  const panel = currentPanel();
+  const block = panel && panel.host.querySelector(':scope > ' + BLOCK_SELECTOR);
+  if (!block) return;
+  const summary = block.querySelector('[data-rgf-summary]');
+  if (!summary) return;
+  const text = panelSummaryText();
+  if (summary.textContent !== text) summary.textContent = text;
+}
+
+function syncPanelFacets() {
+  const panel = currentPanel();
+  const block = panel && panel.host.querySelector(':scope > ' + BLOCK_SELECTOR);
+  if (!block) return;
+  const state = Settings.get();
+  syncFacetRows(block, 'actor', state);
+  syncFacetRows(block, 'repo', state);
+  syncPanelSummary();
+}
+
 function syncPanelState(state) {
   const panel = currentPanel();
   const block = panel && panel.host.querySelector(':scope > ' + BLOCK_SELECTOR);
@@ -196,10 +381,17 @@ function syncPanelState(state) {
     myRepoInput.checked = !!state.scope.onlyMyRepos;
     updateRow(myRepoInput);
   }
+  for (const input of block.querySelectorAll('input[data-section]')) {
+    input.checked = (state.sections || {})[input.dataset.section] !== false;
+    updateRow(input);
+  }
   for (const input of block.querySelectorAll('input[data-card-type]')) {
     input.checked = state.cardTypes[input.dataset.cardType] !== false;
     updateRow(input);
   }
+  syncFacetRows(block, 'actor', state);
+  syncFacetRows(block, 'repo', state);
+  syncPanelSummary();
 }
 
 function sweepOrphans(host) {

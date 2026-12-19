@@ -1,5 +1,5 @@
 // RefinedGithubFeeds - /feed 内容脚本：本地过滤、角标、快捷按钮
-// 原生 Filter 完全交给 GitHub；这里只做本地隐藏与角色/类型细化。
+// 原生 Filter 完全交给 GitHub；这里只做本地隐藏与多维度细化。
 'use strict';
 
 const BADGE_ID = 'rgf-badge';
@@ -9,6 +9,15 @@ let state = null;
 let suspended = false;       // 临时撤销：本页生效，刷新即失效
 let lastMainExcluded = null; // 分组发布体继承主卡裁决
 let lastFeedRoot = null;
+
+// 本页识别到的维度值与隐藏摘要：Filter 面板注入区块直接读取，保持实时对应。
+const FeedFacets = {
+  actors: [],
+  repos: [],
+  hiddenCount: 0,
+  suspended: false,
+  enabled: true,
+};
 
 function getBadge() {
   let badge = document.getElementById(BADGE_ID);
@@ -41,6 +50,27 @@ function updateBadge(hiddenCount) {
   badge.classList.toggle('rgf-badge--off', !enabled);
 }
 
+function notifyPanel() {
+  if (typeof syncPanelFacets === 'function') syncPanelFacets();
+  if (typeof syncPanelSummary === 'function') syncPanelSummary();
+}
+
+function collectFacetValues(parsed, key) {
+  const seen = new Set();
+  const out = [];
+  for (const { item } of parsed) {
+    // 分组发布体没有自己的发起者标记，正文里的 hovercard 可能是无关机器人。
+    if (key === 'actor' && (item.cardSubPosition ?? 0) > 0) continue;
+    const value = item[key];
+    if (!value) continue;
+    const lower = String(value).toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(value);
+  }
+  return out;
+}
+
 // ---- 过滤主流程 ----
 function applyFilter() {
   const feed = FeedSurface.findFeed();
@@ -54,7 +84,11 @@ function applyFilter() {
   if (!state || state.enabled === false) {
     lastMainExcluded = null;
     for (const el of items) el.style.removeProperty('display');
+    FeedFacets.hiddenCount = 0;
+    FeedFacets.suspended = suspended;
+    FeedFacets.enabled = false;
     updateBadge(0);
+    notifyPanel();
     return;
   }
 
@@ -85,7 +119,15 @@ function applyFilter() {
     el.style.setProperty('display', hidden ? 'none' : '', 'important');
     attachQuickButtons(el, item);
   }
+
+  FeedFacets.actors = collectFacetValues(parsed, 'actor');
+  FeedFacets.repos = collectFacetValues(parsed, 'repo');
+  FeedFacets.hiddenCount = badgeCount;
+  FeedFacets.suspended = suspended;
+  FeedFacets.enabled = true;
+
   updateBadge(badgeCount);
+  notifyPanel();
 }
 
 // ---- 悬停快捷按钮 ----
@@ -96,6 +138,7 @@ function ensureButtonStyle() {
   const css = `
 .${BTN_CLASS} {
   position: absolute; top: 8px; right: 8px; display: none; gap: 4px; z-index: 30;
+  flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 16px);
 }
 ${FeedSurface.itemSelector}:hover .${BTN_CLASS} { display: flex; }
 .${BTN_CLASS} button {
@@ -105,34 +148,111 @@ ${FeedSurface.itemSelector}:hover .${BTN_CLASS} { display: flex; }
   color: var(--color-fg-muted, #59636e);
 }
 .${BTN_CLASS} button:hover { color: var(--color-accent-fg, #0969da); border-color: currentColor; }
+.${BTN_CLASS} button[aria-pressed="true"] {
+  color: var(--color-accent-fg, #0969da);
+  border-color: var(--color-accent-emphasis, #0969da);
+}
 `;
   const style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
 }
 
+function quickActionsFor(item) {
+  const actions = [];
+  if (item.cardType && typeDef(item.cardType)) actions.push({ dim: 'type', value: item.cardType });
+  const isSub = (item.cardSubPosition ?? 0) > 0;
+  if (!isSub && item.actor) actions.push({ dim: 'actor', value: item.actor });
+  if (item.repo) actions.push({ dim: 'repo', value: item.repo });
+  return actions;
+}
+
+function quickDimHidden(dim, value, current) {
+  const settings = current || {};
+  if (dim === 'type') return (settings.cardTypes || {})[value] === false;
+  if (dim === 'actor') return listHas(value, settings.blockedActors);
+  if (dim === 'repo') return listHas(value, settings.blockedRepos);
+  return false;
+}
+
+function quickButtonLabel(dim, value, hidden) {
+  if (dim === 'type') return hidden ? '恢复此类动态' : '隐藏此类动态';
+  if (dim === 'actor') return hidden ? `恢复 @${value}` : `隐藏 @${value}`;
+  if (dim === 'repo') return hidden ? '恢复此仓库' : '隐藏此仓库';
+  return '';
+}
+
+function quickButtonTitle(dim, value) {
+  if (dim === 'type') {
+    const def = typeDef(value);
+    return `隐藏/恢复 ${def ? def.label : value} 类型的动态，并同步 Filter 面板`;
+  }
+  if (dim === 'actor') return `隐藏/恢复 @${value} 发起的动态，并同步 Filter 面板`;
+  if (dim === 'repo') return `隐藏/恢复 ${value} 仓库的动态，并同步 Filter 面板`;
+  return '';
+}
+
+async function toggleQuickDim(dim, value) {
+  const current = Settings.get();
+  if (dim === 'type') {
+    const hidden = (current.cardTypes || {})[value] === false;
+    // hidden=true 表示当前已隐藏，恢复时写回 true（面板按 !== false 判断显示）。
+    await Settings.patch({
+      cardTypes: { ...current.cardTypes, [value]: hidden },
+    });
+    return;
+  }
+  const key = dim === 'actor' ? 'blockedActors' : 'blockedRepos';
+  const list = current[key] || [];
+  const blocked = listHas(value, list);
+  const needle = String(value).toLowerCase();
+  const next = blocked
+    ? list.filter((entry) => String(entry).toLowerCase() !== needle)
+    : [...list, value];
+  await Settings.patch({ [key]: next });
+}
+
 function attachQuickButtons(el, item) {
   ensureButtonStyle();
-  if (el.querySelector(':scope > .' + BTN_CLASS)) return;
-  el.style.position = 'relative';
-  const wrap = document.createElement('div');
-  wrap.className = BTN_CLASS;
+  const actions = quickActionsFor(item);
+  if (actions.length === 0) return;
 
-  if (item.cardType && typeDef(item.cardType)) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = '隐藏此类动态';
-    btn.addEventListener('click', async (event) => {
-      event.stopPropagation();
-      event.preventDefault();
-      await Settings.patch({
-        cardTypes: { ...Settings.get().cardTypes, [item.cardType]: false },
+  const signature = actions.map((action) => `${action.dim}:${action.value}`).join('|');
+  let wrap = el.querySelector(':scope > .' + BTN_CLASS);
+  if (!wrap || wrap.dataset.rgfSignature !== signature) {
+    if (wrap) wrap.remove();
+    wrap = document.createElement('div');
+    wrap.className = BTN_CLASS;
+    wrap.dataset.rgfSignature = signature;
+    el.style.position = 'relative';
+    for (const action of actions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.rgfDim = action.dim;
+      btn.dataset.rgfValue = action.value;
+      btn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        toggleQuickDim(action.dim, action.value).catch((error) => {
+          console.error('[RefinedGithubFeeds] quick toggle failed', error);
+        });
       });
-    });
-    wrap.appendChild(btn);
+      wrap.appendChild(btn);
+    }
+    el.prepend(wrap);
   }
 
-  if (wrap.children.length > 0) el.prepend(wrap);
+  const current = state || Settings.get();
+  for (const btn of wrap.querySelectorAll('button[data-rgf-dim]')) {
+    const dim = btn.dataset.rgfDim;
+    const value = btn.dataset.rgfValue;
+    const hidden = quickDimHidden(dim, value, current);
+    const label = quickButtonLabel(dim, value, hidden);
+    if (btn.textContent !== label) btn.textContent = label;
+    btn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+    const title = quickButtonTitle(dim, value);
+    if (btn.title !== title) btn.title = title;
+  }
 }
 
 // ---- 初始化与监听 ----
