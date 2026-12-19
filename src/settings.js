@@ -22,6 +22,25 @@ const SETTINGS_STORAGE_KEYS = {
 
 const ROLE_MODES = ['all', 'self', 'orgs', 'users'];
 
+function normalizeCardTypes(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = { ...raw };
+  // 旧版 REPOSITORY_RECOMMENDATION 布尔键映射到两个推荐细分键，仅兼容读取。
+  if (Object.prototype.hasOwnProperty.call(out, 'REPOSITORY_RECOMMENDATION')) {
+    const legacy = out.REPOSITORY_RECOMMENDATION;
+    delete out.REPOSITORY_RECOMMENDATION;
+    if (legacy === false) {
+      if (!Object.prototype.hasOwnProperty.call(out, 'REPOSITORY_RECOMMENDATION:FOR_YOU')) {
+        out['REPOSITORY_RECOMMENDATION:FOR_YOU'] = false;
+      }
+      if (!Object.prototype.hasOwnProperty.call(out, 'REPOSITORY_RECOMMENDATION:FOLLOWED')) {
+        out['REPOSITORY_RECOMMENDATION:FOLLOWED'] = false;
+      }
+    }
+  }
+  return out;
+}
+
 function normalizeStringList(value) {
   if (!Array.isArray(value)) return [];
   const seen = new Set();
@@ -56,9 +75,7 @@ function normalizeSettings(raw) {
       onlyMyRepos: !!scope.onlyMyRepos,
     },
     sections,
-    cardTypes: cardTypes && typeof cardTypes === 'object' && !Array.isArray(cardTypes)
-      ? { ...cardTypes }
-      : {},
+    cardTypes: normalizeCardTypes(cardTypes),
     blockedActors: normalizeStringList(source[SETTINGS_STORAGE_KEYS.blockedActors]),
     blockedRepos: normalizeStringList(source[SETTINGS_STORAGE_KEYS.blockedRepos]),
   };
@@ -69,7 +86,7 @@ function serializeSettings(state) {
     [SETTINGS_STORAGE_KEYS.enabled]: state.enabled,
     [SETTINGS_STORAGE_KEYS.scope]: state.scope,
     [SETTINGS_STORAGE_KEYS.sections]: state.sections,
-    [SETTINGS_STORAGE_KEYS.cardTypes]: state.cardTypes,
+    [SETTINGS_STORAGE_KEYS.cardTypes]: normalizeCardTypes(state.cardTypes),
     [SETTINGS_STORAGE_KEYS.blockedActors]: state.blockedActors,
     [SETTINGS_STORAGE_KEYS.blockedRepos]: state.blockedRepos,
   };
@@ -81,7 +98,7 @@ function mergeSettings(state, patch) {
     enabled: next.enabled === undefined ? state.enabled : !!next.enabled,
     scope: { ...state.scope, ...(next.scope || {}) },
     sections: { ...state.sections, ...(next.sections || {}) },
-    cardTypes: { ...state.cardTypes, ...(next.cardTypes || {}) },
+    cardTypes: normalizeCardTypes({ ...state.cardTypes, ...(next.cardTypes || {}) }),
     blockedActors: Array.isArray(next.blockedActors)
       ? normalizeStringList(next.blockedActors)
       : state.blockedActors,

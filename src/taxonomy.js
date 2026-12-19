@@ -75,7 +75,12 @@ const NATIVE_GROUP_DEFS = [
     label: 'Recommendations',
     kind: 'group',
     mode: 'local',
-    types: ['ADDED_TO_LIST', 'REPOSITORY_RECOMMENDATION', 'TRENDING_REPOSITORY'],
+    types: [
+      'ADDED_TO_LIST',
+      'REPOSITORY_RECOMMENDATION:FOR_YOU',
+      'REPOSITORY_RECOMMENDATION:FOLLOWED',
+      'TRENDING_REPOSITORY',
+    ],
     icon: 'markGithub',
     desc: '你可能喜欢的仓库与人物',
   },
@@ -100,7 +105,12 @@ const CARD_SECTION_DEFS = {
   '发现内容': { icon: 'markGithub', desc: '推荐、趋势榜与 Star List' },
 };
 
-// 细粒度类型：只声明能被扩展稳定识别并本地隐藏的 card_type。
+// 推荐类原始 card_type 与按关系来源拆出的两个过滤键。
+const RECOMMENDATION_TYPE = 'REPOSITORY_RECOMMENDATION';
+const RECOMMENDATION_FOR_YOU = 'REPOSITORY_RECOMMENDATION:FOR_YOU';
+const RECOMMENDATION_FOLLOWED = 'REPOSITORY_RECOMMENDATION:FOLLOWED';
+
+// 细粒度类型：只声明能被扩展稳定识别并本地隐藏的事件类型。
 // 原生分组里没有对应类型的维度（Sponsors / StarredRelationships）
 // 走 pass-through，不在这里伪造开关。
 const CARD_TYPES = [
@@ -193,9 +203,17 @@ const CARD_TYPES = [
     icon: 'star',
   },
   {
-    type: 'REPOSITORY_RECOMMENDATION',
-    label: '算法推荐',
-    desc: 'Recommended for you',
+    type: 'REPOSITORY_RECOMMENDATION:FOR_YOU',
+    label: '推荐给你',
+    desc: 'Recommended for you · 基于你 star 或贡献过的仓库',
+    section: '发现内容',
+    nativeGroup: 'Recommendations',
+    icon: 'markGithub',
+  },
+  {
+    type: 'REPOSITORY_RECOMMENDATION:FOLLOWED',
+    label: '你关注的人在看的',
+    desc: 'Popular among people you follow · 你关注的人正在关注的仓库',
     section: '发现内容',
     nativeGroup: 'Recommendations',
     icon: 'markGithub',
@@ -231,6 +249,18 @@ function groupDef(name) {
 
 function typeDef(type) {
   return CARD_TYPES.find((card) => card.type === type) || null;
+}
+
+// 原始 card_type + 关系来源 -> 过滤键。
+// 只有 REPOSITORY_RECOMMENDATION 按关系来源细分，其余类型保持原值。
+function resolveEventKey(cardType, relationship) {
+  if (!cardType) return null;
+  if (cardType === RECOMMENDATION_TYPE) {
+    return String(relationship || '').toUpperCase() === 'FOLLOWED'
+      ? RECOMMENDATION_FOLLOWED
+      : RECOMMENDATION_FOR_YOU;
+  }
+  return cardType;
 }
 
 function isLocalGroup(name) {

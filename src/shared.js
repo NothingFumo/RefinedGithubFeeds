@@ -17,12 +17,17 @@ function loginFromHref(href) {
 // hydro 是主锚点；其余信号用于 hydro 缺失/损坏时的精确回退。
 function classifyCard(signals) {
   const input = signals || {};
-  if (input.hydroCardType) return input.hydroCardType;
+  if (input.hydroCardType) {
+    return resolveEventKey(input.hydroCardType, input.hydroRelationship);
+  }
 
   const text = normalizeText(input.text);
   const iconClasses = input.iconClasses || '';
 
-  if (/\bRecommended for you\b/.test(text)) return 'REPOSITORY_RECOMMENDATION';
+  if (/\bPopular (?:projects |repositories )?among people you follow\b/i.test(text)) {
+    return RECOMMENDATION_FOLLOWED;
+  }
+  if (/\bRecommended for you\b/.test(text)) return RECOMMENDATION_FOR_YOU;
   if (/\bTrending repositories\b/.test(text)) return 'TRENDING_REPOSITORY';
   if (/\bocticon-feed-megaphone\b/.test(iconClasses)) return 'ANNOUNCEMENT';
   // Star List 链接比文案更稳：翻译后的“添加了一个存储库”仍能识别。
@@ -80,14 +85,18 @@ function extractItem(el, me) {
       || null;
   }
 
-  let cardType = null;
+  let hydroCardType = null;
+  let resourceRelationship = null;
   let cardSubPosition = null;
   const hydroEl = el.matches('[data-hydro-view]') ? el : el.querySelector('[data-hydro-view]');
   if (hydroEl) {
     try {
       const payload = JSON.parse(hydroEl.getAttribute('data-hydro-view'));
       const card = payload?.payload?.feed_card;
-      cardType = card?.card_type || null;
+      hydroCardType = card?.card_type || null;
+      resourceRelationship = typeof card?.resource_relationship === 'string'
+        ? card.resource_relationship
+        : null;
       cardSubPosition = typeof card?.card_sub_position === 'number' ? card.card_sub_position : null;
     } catch { /* JSON 损坏时降级到次级信号 */ }
   }
@@ -100,8 +109,9 @@ function extractItem(el, me) {
   const hasListLink = !!el.querySelector('h3 a[href*="/lists/"]');
   const text = normalizeText(el.textContent);
 
-  cardType = classifyCard({
-    hydroCardType: cardType,
+  const eventKey = classifyCard({
+    hydroCardType,
+    hydroRelationship: resourceRelationship,
     text,
     iconClasses,
     hasPublicIcon,
@@ -122,7 +132,8 @@ function extractItem(el, me) {
     actor,
     actorRole,
     repo,
-    cardType,
+    eventKey,
+    resourceRelationship,
     cardSubPosition,
     text,
     inMyRepos,
@@ -133,10 +144,10 @@ function extractItem(el, me) {
 function decide(item, state) {
   const settings = state || {};
   const cardTypes = settings.cardTypes || {};
-  if (item.cardType && cardTypes[item.cardType] === false) return true;
+  if (item.eventKey && cardTypes[item.eventKey] === false) return true;
 
-  if (item.cardType) {
-    const section = typeof sectionForType === 'function' ? sectionForType(item.cardType) : null;
+  if (item.eventKey) {
+    const section = typeof sectionForType === 'function' ? sectionForType(item.eventKey) : null;
     const sections = settings.sections || {};
     if (section && sections[section] === false) return true;
   }
